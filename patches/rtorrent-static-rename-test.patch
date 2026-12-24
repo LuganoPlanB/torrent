@@ -1,0 +1,25 @@
+--- a/test/src/test_session_manager.cc
++++ b/test/src/test_session_manager.cc
+@@ -5,7 +5,7 @@
+ #include <atomic>
+ #include <cstdio>
+ #include <cstdlib>
+-#include <dlfcn.h>
++#include <sys/syscall.h>
+ #include <future>
+ #include <memory>
+ #include <mutex>
+@@ -64,10 +64,9 @@
+       usleep(1000);
+   }
+ 
+-  static auto real_rename = reinterpret_cast<int (*)(const char*, const char*)>(dlsym(RTLD_NEXT, "rename"));
+-  if (real_rename == nullptr)
+-    std::abort();
+-  return real_rename(old_path, new_path);
++  // Modified by planb-torrent, 2026-12-24: preserve the rename gate in
++  // static Linux tests while bypassing unavailable RTLD_NEXT resolution.
++  return static_cast<int>(::syscall(SYS_rename, old_path, new_path));
+ }
+ 
+ void
