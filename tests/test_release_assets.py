@@ -532,6 +532,7 @@ class ReleaseContracts(unittest.TestCase):
             return io.BytesIO(b"fixture bytes")
         api.open=signed
         api.download(dict(id=1),self.root/"download")
+        self.assertEqual(requests[0].headers["Accept"], "application/octet-stream")
         self.assertIn("Authorization",requests[0].headers)
         self.assertNotIn("Authorization",requests[1].headers)
         def unsafe(request,timeout):
@@ -539,6 +540,23 @@ class ReleaseContracts(unittest.TestCase):
         api.open=unsafe
         with self.assertRaisesRegex(release.ReleaseError,"unsafe"):
             api.download(dict(id=1),self.root/"unsafe")
+
+    def test_actions_artifact_requests_json_before_signed_zip_redirect(self):
+        api = release.GitHubAPI("fixture/planb", "fixture-secret")
+        requests = []
+        def signed(request, timeout):
+            requests.append(request)
+            if len(requests) == 1:
+                if request.headers["Accept"] != "application/vnd.github+json":
+                    raise HTTPError(request.full_url, 415, "unsupported media type", {}, None)
+                url = "https://results.blob.core.windows.net/fixture"
+                raise HTTPError(request.full_url, 302, "redirect", {"Location": url}, None)
+            return io.BytesIO(b"zip bytes")
+        api.open = signed
+        destination = self.root / "artifact.zip"
+        api.download_artifact(7, destination)
+        self.assertEqual(destination.read_bytes(), b"zip bytes")
+        self.assertNotIn("Authorization", requests[1].headers)
 
     def test_artifact_zip_digest_and_all_downloaded_files_are_bound(self):
         archive=self.root/"artifact.zip"

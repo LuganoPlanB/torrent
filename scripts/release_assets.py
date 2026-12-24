@@ -150,8 +150,11 @@ class GitHubAPI:
         self.download_path(f"/actions/artifacts/{artifact_id}/zip", destination)
 
     def download_path(self, path, destination):
+        artifact = path.startswith("/actions/artifacts/")
+        # Actions negotiates JSON before redirecting to the signed ZIP.
+        accept = "application/vnd.github+json" if artifact else "application/octet-stream"
         request = Request(self.root + path, headers={
-            "Authorization": "Bearer " + self.token, "Accept": "application/octet-stream",
+            "Authorization": "Bearer " + self.token, "Accept": accept,
             "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "planb-torrent-release"})
         try:
             response = self.open(request, timeout=120)
@@ -161,8 +164,7 @@ class GitHubAPI:
             from urllib.parse import urlparse
             parsed = urlparse(location)
             host = parsed.hostname or ""
-            allowed = host.endswith(".githubusercontent.com") or (path.startswith("/actions/artifacts/")
-                       and host.endswith(".blob.core.windows.net"))
+            allowed = host.endswith(".githubusercontent.com") or (artifact and host.endswith(".blob.core.windows.net"))
             if (error.code not in (301, 302, 303, 307, 308) or parsed.scheme != "https"
                     or parsed.username is not None or parsed.port not in (None, 443) or not allowed):
                 raise ReleaseError("unsafe or unsuccessful asset download") from error
