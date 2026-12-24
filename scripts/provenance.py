@@ -59,7 +59,11 @@ def verify_engine(work, allow_stage_additions=False):
     source_inputs = [{"name": f"{item['name']}-{item['revision']}.tar.gz",
                       "url": f"https://codeload.github.com/rakshasa/{item['name']}/tar.gz/{item['revision']}",
                       "sha256": item["archive_sha256"]} for item in sources]
-    required = {item["name"]: item for item in [lock["sdk"], *lock["sources"], *source_inputs]}
+    arch = inputs.get("arch", "x86_64")
+    sdk = lock["sdk"] if arch == "x86_64" else lock.get("cross_sdks", {}).get(arch)
+    if not sdk:
+        raise SourceError("unknown SDK architecture")
+    required = {item["name"]: item for item in [sdk, *lock["sources"], *source_inputs]}
     optional = {item["name"]: item for item in lock["terminal_sources"]}
     recorded = {item["name"]: item for item in inputs["inputs"]}
     if len(recorded) != len(inputs["inputs"]) or not required.keys() <= recorded.keys():
@@ -86,7 +90,7 @@ def verify_engine(work, allow_stage_additions=False):
     verify_inventory(work / "wrappers", work / "wrappers-inventory.json")
     verify_inventory(work / "stage", work / "stage-inventory.json", allow_stage_additions)
     audit = json.loads((work / "audit.json").read_text())
-    if audit["machine"] != "x86_64-linux-musl":
+    if audit["machine"] != sdk.get("target", "x86_64-linux-musl"):
         raise SourceError("engine audit target mismatch")
     for name, record in audit["archives"].items():
         path = Path(name)
@@ -105,8 +109,9 @@ def verify_terminal(work):
     artifacts = work / "terminal/artifacts"
     record = json.loads((artifacts / "build.json").read_text())
     verify_locks(record)
+    arch = json.loads((work / "inputs.json").read_text()).get("arch", "x86_64")
     expected = {"engine_archive_sha256": engine_hash,
-                "binary_sha256": digest(artifacts / "planb-torrent-linux-x86_64"),
+                "binary_sha256": digest(artifacts / f"planb-torrent-linux-{arch}"),
                 "link_map_sha256": digest(artifacts / "planb-torrent.map"),
                 "engine_inputs_sha256": digest(work / "inputs.json"),
                 "engine_audit_sha256": digest(work / "audit.json"),

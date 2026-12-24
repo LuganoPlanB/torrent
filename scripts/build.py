@@ -16,6 +16,12 @@ from provenance import inventory, lock_identity, save_inventory, verify_locks
 
 PROJECT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-linux-musl"
+ELF_MACHINES = {
+    TARGET: "Advanced Micro Devices X86-64",
+    "aarch64-linux-musl": "AArch64",
+    "arm-linux-musleabihf": "ARM",
+    "riscv64-linux-musl": "RISC-V",
+}
 
 
 def run(command, cwd, env, log=None):
@@ -98,7 +104,7 @@ def compiler_wrapper(path, compiler, cache):
     path.chmod(0o755)
 
 
-def environment(work, compiler, prefix):
+def environment(work, compiler, prefix, target=TARGET):
     # No inherited CPATH/LIBRARY_PATH/pkg-config or user configuration may
     # introduce host packages. Host PATH supplies build utilities only.
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -114,10 +120,10 @@ def environment(work, compiler, prefix):
     wrappers.mkdir()
     cache = shutil.which("ccache")
     for name, suffix in (("CC", "gcc"), ("CXX", "g++")):
-        compiler_wrapper(wrappers / name, compiler / f"{TARGET}-{suffix}", cache)
+        compiler_wrapper(wrappers / name, compiler / f"{target}-{suffix}", cache)
         env[name] = str(wrappers / name)
     for name, suffix in (("AR", "ar"), ("RANLIB", "ranlib"), ("NM", "nm"), ("STRIP", "strip")):
-        env[name] = str(compiler / f"{TARGET}-{suffix}")
+        env[name] = str(compiler / f"{target}-{suffix}")
     pkg = wrappers / "pkg-config"
     pkg.write_text("#!/bin/sh\nexec " + shlex.quote(shutil.which("pkg-config")) + " --static \"$@\"\n")
     pkg.chmod(0o755)
@@ -128,10 +134,14 @@ def environment(work, compiler, prefix):
                CXXFLAGS=f"-O2 -g0 -ffile-prefix-map={work}=.",
                CPPFLAGS=f"-I{prefix}/include",
                LDFLAGS=f"-static -static-libgcc -static-libstdc++ -L{prefix}/lib")
+    if target == "arm-linux-musleabihf":
+        # GCC's EABI divide-by-zero helper needs raise after libc has been
+        # scanned. Keep the stack non-executable with legacy ARM assembly.
+        env["LDFLAGS"] += " -Wl,-u,raise,-z,noexecstack"
     return env
 
 
-def audit(prefix, compiler, env, output):
+def audit(prefix, compiler, env, output, target=TARGET):
     """Resolve every private dependency and link using explicit staged archives."""
     flags = shlex.split(run([env["PKG_CONFIG"], "--libs", "libtorrent"], prefix, env))
     archives = []
@@ -145,7 +155,7 @@ def audit(prefix, compiler, env, output):
                 # Only standard runtime archives can come from the compiler.
                 if name not in {"pthread", "atomic", "m", "dl", "rt"}:
                     raise SourceError(f"missing required staged archive: {archive}")
-                archive = Path(run([str(compiler / f"{TARGET}-gcc"), f"-print-file-name=lib{name}.a"], prefix, env))
+                archive = Path(run([str(compiler / f"{target}-gcc"), f"-print-file-name=lib{name}.a"], prefix, env))
                 if not archive.is_file() or compiler.parent.resolve() not in archive.resolve().parents:
                     raise SourceError(f"foreign compiler archive: {archive}")
             if archive.is_symlink():
@@ -161,9 +171,9 @@ def audit(prefix, compiler, env, output):
         # Empty musl compatibility archives (pthread/dl/rt) are intentional.
         if not listing and archive.parent == prefix / "lib":
             raise SourceError(f"empty staged archive: {archive}")
-        headers = run([str(compiler / f"{TARGET}-readelf"), "-h", str(archive)], prefix, env)
+        headers = run([str(compiler / f"{target}-readelf"), "-h", str(archive)], prefix, env)
         machines = [line.split(":", 1)[1].strip() for line in headers.splitlines() if "Machine:" in line]
-        if listing and (not machines or set(machines) != {"Advanced Micro Devices X86-64"}):
+        if listing and (not machines or set(machines) != {ELF_MACHINES[target]}):
             raise SourceError(f"archive contains an unexpected target machine: {archive}")
         members[str(archive)] = {"sha256": digest(archive), "members": listing,
                                  "machine": sorted(set(machines)), "elfMembers": len(machines)}
@@ -176,9 +186,9 @@ def audit(prefix, compiler, env, output):
                "-o", str(output.parent / "link-probe"), "-Wl,-Map=" + str(output.parent / "link-probe.map"), *resolved]
     run(command, prefix, env, output.parent / "audit-link.log")
     report = {"flags": flags, "resolved": resolved, "archives": members,
-              "compiler": run([str(compiler / f"{TARGET}-gcc"), "--version"], prefix, env),
-              "machine": run([str(compiler / f"{TARGET}-gcc"), "-dumpmachine"], prefix, env),
-              "sysroot": run([str(compiler / f"{TARGET}-gcc"), "-print-sysroot"], prefix, env)}
+              "compiler": run([str(compiler / f"{target}-gcc"), "--version"], prefix, env),
+              "machine": run([str(compiler / f"{target}-gcc"), "-dumpmachine"], prefix, env),
+              "sysroot": run([str(compiler / f"{target}-gcc"), "-print-sysroot"], prefix, env)}
     output.write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -197,13 +207,15 @@ def build(args):
     downloads = args.download_dir.resolve()
     downloads.mkdir(parents=True, exist_ok=True)
     lock = json.loads((PROJECT / "dependencies.lock.json").read_text())
+    sdk_pin = lock["sdk"] if args.arch == "x86_64" else lock["cross_sdks"][args.arch]
+    target = sdk_pin["target"]
     selected_locks = lock_identity()
     # Verify all external bytes before executing any of them.
     upstream = load_manifest(PROJECT / "sources.lock.json")
     source_inputs = [{"name": f"{item['name']}-{item['revision']}.tar.gz",
                       "url": f"https://codeload.github.com/rakshasa/{item['name']}/tar.gz/{item['revision']}",
                       "sha256": item["archive_sha256"]} for item in upstream]
-    inputs = [lock["sdk"], *lock["sources"], *source_inputs]
+    inputs = [sdk_pin, *lock["sources"], *source_inputs]
     if args.terminal:
         inputs += lock["terminal_sources"]
     work.mkdir(parents=True)
@@ -214,32 +226,32 @@ def build(args):
     logs.mkdir()
     pristine = work / "pristine"
     acquire(PROJECT / "sources.lock.json", pristine, downloads)
-    sdk = unpack(archives[lock["sdk"]["name"]], work / "sdk")
+    sdk = unpack(archives[sdk_pin["name"]], work / "sdk")
     save_inventory(work / "sdk", work / "sdk-inventory.json")
     compiler = sdk / "gcc-musl/bin"
     if bool(args.cc) != bool(args.cxx):
         raise SourceError("--cc and --cxx must be supplied together")
     if args.cc:
         selected = args.cc.absolute().parent
-        if (args.cc.name != f"{TARGET}-gcc" or args.cxx.name != f"{TARGET}-g++" or
+        if (args.cc.name != f"{target}-gcc" or args.cxx.name != f"{target}-g++" or
                 args.cxx.absolute().parent != selected or
                 inventory(selected.parent) != inventory(compiler.parent)):
             raise SourceError("selected action compiler/sysroot differs from locked SDK")
         compiler = selected
     (work / "toolchain.json").write_text(json.dumps({
-        "root": str(compiler.parent), "CC": str(compiler / f"{TARGET}-gcc"),
-        "CXX": str(compiler / f"{TARGET}-g++"), "external": bool(args.cc),
+        "root": str(compiler.parent), "CC": str(compiler / f"{target}-gcc"),
+        "CXX": str(compiler / f"{target}-g++"), "external": bool(args.cc),
     }, indent=2) + "\n")
     prefix = work / "stage"
     prefix.mkdir()
-    env = environment(work, compiler, prefix)
+    env = environment(work, compiler, prefix, target)
     (work / "environment.json").write_text(json.dumps(env, indent=2) + "\n")
     save_inventory(work / "wrappers", work / "wrappers-inventory.json")
-    if run([str(compiler / f"{TARGET}-gcc"), "-dumpmachine"], work, env) != TARGET:
+    if run([str(compiler / f"{target}-gcc"), "-dumpmachine"], work, env) != target:
         raise SourceError("unexpected compiler target")
     sources = work / "sources"
     sources.mkdir()
-    common = [f"--host={TARGET}", f"--prefix={prefix}", "--enable-static", "--disable-shared"]
+    common = [f"--host={target}", f"--prefix={prefix}", "--enable-static", "--disable-shared"]
     recipes = {
         "zlib": ["--static", f"--prefix={prefix}"],
         "libressl": [*common, "--disable-tests", "--with-openssldir=/etc/planb-torrent/ssl"],
@@ -267,11 +279,11 @@ def build(args):
     run([str(engine / "configure"), *common, "--disable-execinfo"], engine, env, log)
     run(["make", f"-j{args.jobs}", "V=1"], engine, env, log)
     run(["make", "install"], engine, env, log)
-    audit(prefix, compiler, env, work / "audit.json")
+    audit(prefix, compiler, env, work / "audit.json", target)
     save_inventory(prefix, work / "stage-inventory.json")
     verify_locks(selected_locks)
     (work / "inputs.json").write_text(json.dumps({
-        **selected_locks,
+        **selected_locks, "arch": args.arch,
         "environment_sha256": digest(work / "environment.json"),
         "toolchain_sha256": digest(work / "toolchain.json"),
         "engine_audit_sha256": digest(work / "audit.json"),
@@ -288,6 +300,7 @@ def main():
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--download-dir", type=Path, required=True)
     parser.add_argument("--offline", action="store_true", help="require every locked archive locally")
+    parser.add_argument("--arch", choices=("x86_64", "arm_64", "arm_hf", "riscv_64"), default="x86_64")
     parser.add_argument("--terminal", action="store_true", help="also build the pinned ncurses terminal client")
     parser.add_argument("--cc", type=Path, help="verified musl-action CC output; used directly")
     parser.add_argument("--cxx", type=Path, help="verified musl-action CXX output; used directly")

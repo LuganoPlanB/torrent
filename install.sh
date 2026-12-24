@@ -102,6 +102,9 @@ main() {
     host_machine=$(uname -m) || fail 'cannot identify machine'
     case "$host_os/$host_machine" in
         Linux/x86_64|Linux/amd64) artifact=planb-torrent-linux-x86_64 ;;
+        Linux/aarch64|Linux/arm64) artifact=planb-torrent-linux-arm_64 ;;
+        Linux/armv7l|Linux/armv8l) artifact=planb-torrent-linux-arm_hf ;;
+        Linux/riscv64) artifact=planb-torrent-linux-riscv_64 ;;
         *) fail "unsupported target: $host_os/$host_machine" ;;
     esac
     for dependency in curl sha256sum mktemp wc awk cmp mkdir cat chmod mv rm; do

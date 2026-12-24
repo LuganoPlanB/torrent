@@ -220,3 +220,28 @@ digests and matching binary/build/lock identities before using the cache.
 The publication contract and closed production gates are described in [release.md](release.md).
 A local pass does not establish a hosted run; hosted run identifiers must
 be recorded separately when dispatch is authorized.
+
+## Linux targets
+
+The build host runs the x86-64 Dyne SDK. The action and the local recipe
+verify each SDK archive against `dependencies.lock.json`.
+
+| Dyne target and asset suffix | Linux machine | Execution check |
+| --- | --- | --- |
+| `x86_64` | x86_64, amd64 | Native cold/warm, PTY and transfers |
+| `arm_64` | aarch64, arm64 | qemu-aarch64 |
+| `arm_hf` | armv7l, armv8l | qemu-arm, hard-float ABI |
+| `riscv_64` | riscv64 | qemu-riscv64 |
+
+For example, from a clean checkout with QEMU user-mode tools installed,
+use fresh absolute paths outside this repository.
+
+```sh
+python3 scripts/build.py --terminal --arch arm_64 --work-dir "$WORK" --download-dir "$DOWNLOADS" --jobs 2
+python3 scripts/cross.py --arch arm_64 --work-dir "$WORK" --output "$EXPORT"
+```
+
+The cross jobs check target archive members, the engine link map, ELF
+class and machine, absence of an interpreter and dynamic dependencies, and
+the real executable's help/version output under QEMU. This smoke check
+does not exercise transfers on native ARM or RISC-V hardware.
