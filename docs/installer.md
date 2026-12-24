@@ -1,4 +1,8 @@
-# Installer release contract
+# Installer fixture and previous release contract
+
+The repository keeps this installer for development and fixture testing.
+Current GitHub releases publish only the four `rtorrent-<target-machine>`
+binaries. See the [README](../README.md) for manual installation.
 
 `install.sh` selects and verifies the matching Linux release download, then installs
 it as `$PREFIX/bin/planb-torrent`. `PREFIX` defaults to `$HOME/.local`. An override

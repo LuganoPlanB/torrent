@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse release recovery, the README command and PTY smoke with a local fixture."""
+"""Rehearse release recovery, installation and PTY smoke with local fixtures."""
 import argparse
 import importlib.util
 import json
@@ -28,7 +28,7 @@ def main(args):
     if not manifest["rehearsal"]:
         raise ReleaseError("rehearsal requires a marked fixture package")
     api_root = args.work_dir / "release-fixture"
-    interrupted = LocalReleaseAPI(api_root, interrupt_after=2)
+    interrupted = LocalReleaseAPI(api_root, interrupt_after=1)
     try:
         publish(interrupted, args.package, plan, allow_rehearsal=True)
     except OSError as error:
@@ -72,19 +72,13 @@ else:
     print('200',end='')
 ''')
     transport.chmod(0o755)
-    command=(PROJECT/"README.md").read_text().split("<!-- release-install-command -->",1)[1].split("```sh\n",1)[1].split("```",1)[0].strip()
-    destination = json.loads((PROJECT / "release-config.json").read_text())["repository"]
-    origin = "https://github.com/" + destination + "/"
-    if command.count(origin) != 1:
-        raise ReleaseError("README installer destination differs from release configuration")
-    command = command.replace(origin, "https://github.com/" + plan["repository"] + "/")
     env=dict(os.environ, HOME=str(home), PATH=str(tools)+os.pathsep+os.environ["PATH"],
-        FIXTURE_REPOSITORY=plan["repository"], FIXTURE_VERSION=plan["version"], FIXTURE_ASSETS=str(api_root),
+        FIXTURE_REPOSITORY=plan["repository"], FIXTURE_VERSION=plan["version"], FIXTURE_ASSETS=str(args.package),
         FIXTURE_REQUESTS=str(args.work_dir/"installer-requests.jsonl"),
         XDG_CONFIG_HOME=str(home/".config"),XDG_CACHE_HOME=str(home/".cache"))
     env.pop("PREFIX",None)
     with (args.work_dir/"install.log").open("w") as log:
-        subprocess.run(["sh","-c",command],env=env,cwd=args.work_dir,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
+        subprocess.run(["sh", str(args.package / "install.sh")],env=env,cwd=args.work_dir,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
     installed=home/".local/bin/planb-torrent"
     if digest(installed) != args.expected_binary_sha256 or digest(installed) != manifest["assets"][installed.name+"-linux-x86_64"]["sha256"]:
         raise ReleaseError("installed bytes differ from the verified binary")
@@ -98,7 +92,7 @@ else:
     runtime.mkdir()
     checker.runtime_checks(args.terminal_work_dir,installed,runtime)
     installed_cli = installed.parent / CLI
-    shutil.copyfile(api_root / CLI, installed_cli)
+    shutil.copyfile(args.package / CLI, installed_cli)
     if digest(installed_cli) != manifest["assets"][CLI]["sha256"]:
         raise ReleaseError("downloaded CLI differs from verified release bytes")
     installed_cli.chmod(0o755)
@@ -107,13 +101,13 @@ else:
                         "--cli", str(installed_cli), "--work-dir", str(args.work_dir / "installed-cli")],
                        env=env, cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
     result=dict(status="local-rehearsal-passed",binary_sha256=digest(installed),
-        package_manifest_sha256=digest(args.package/"release-manifest.json"),assets=len(manifest["assets"])+1,
+        package_manifest_sha256=digest(args.package/"release-manifest.json"),assets=len(resumed.find(plan["version"])["assets"]),
         cli_sha256=digest(installed_cli),cli="installed zipapp; real isolated separate-invocation transfer",
-        interrupted=True,recovered=True,idempotent=True,READMECommand=command,
+        interrupted=True,recovered=True,idempotent=True,
         publicReleaseURL=None,githubRun=None,network="fixture-only installer; isolated PTY namespace")
     (args.work_dir/"result.json").write_text(json.dumps(result,indent=2)+"\n")
     print(f"PASS local release rehearsal: interrupted draft, rerun, {result['assets']} downloaded assets verified, "
-          "README install, help, PTY and CLI transfer")
+          "fixture install, help, PTY and CLI transfer")
 
 
 if __name__ == "__main__":

@@ -577,6 +577,15 @@ def verify_package(root):
     return manifest
 
 
+# Internal artifact keys and Linux uname -m names.
+RELEASE_MACHINES = {
+    "x86_64": "x86_64",
+    "arm_64": "aarch64",
+    "arm_hf": "armv7l",
+    "riscv_64": "riscv64",
+}
+
+
 def publish(api, root, plan, allow_rehearsal=False):
     if plan.get("eligible") is not True or not TAG.fullmatch(plan.get("version", "")):
         raise ReleaseError("ineligible version plan cannot publish")
@@ -590,6 +599,14 @@ def publish(api, root, plan, allow_rehearsal=False):
     if target is not None and target != commit:
         raise ReleaseError("existing version tag conflicts")
     marker = "planb-release-manifest-sha256:" + digest(root / "release-manifest.json")
+    sources = {
+        f"rtorrent-{machine}": cross.binary_name(arch)
+        for arch, machine in RELEASE_MACHINES.items()
+        if cross.binary_name(arch) in manifest["assets"]
+    }
+    if len(sources) != len(RELEASE_MACHINES) and not allow_rehearsal:
+        raise ReleaseError("publication requires all four terminal binaries")
+    expected = {name: manifest["assets"][source] for name, source in sources.items()}
     release = api.find(version)
     if release is None:
         release = api.create(version, commit, marker)
@@ -597,8 +614,6 @@ def publish(api, root, plan, allow_rehearsal=False):
         raise ReleaseError("existing release conflicts with manifest/source commit")
     if not release["draft"] and target is None:
         raise ReleaseError("published release has no version tag")
-    expected = dict(manifest["assets"])
-    expected["release-manifest.json"] = dict(sha256=digest(root / "release-manifest.json"), bytes=(root / "release-manifest.json").stat().st_size)
     assets = api.assets(release)
     names = [asset["name"] for asset in assets]
     if len(set(names)) != len(names) or not set(names) <= set(expected):
@@ -619,7 +634,7 @@ def publish(api, root, plan, allow_rehearsal=False):
         if missing and not release["draft"]:
             raise ReleaseError("published release is incomplete; immutable repair refused")
         for name in sorted(missing):
-            api.upload(release, name, root / name)
+            api.upload(release, name, root / sources[name])
         assets = api.assets(release)
         if sorted(asset["name"] for asset in assets) != sorted(expected):
             raise ReleaseError("uploaded asset set incomplete")

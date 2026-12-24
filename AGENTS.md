@@ -57,9 +57,9 @@ Desktop → C++ worker → Python bridge ┴→ SessionClient → JSON-RPC over 
 
 [CI](.github/workflows/static.yml) runs `scripts/release_version.py` against
 trusted Git history after the warm job passes. `scripts/release_assets.py`
-packages the tested bytes from the verified export. Keep artifact names and
-checksum sidecars aligned with the
-[POSIX installer](docs/installer.md). `install.sh` atomically installs only
+packages the tested bytes from the verified export. CI publishes four renamed
+terminal binaries. The repository retains the
+[POSIX installer](docs/installer.md) for future work. `install.sh` atomically installs only
 the terminal under `$PREFIX/bin`.
 
 Check `release-config.json` and `redistribution-review.json` before release
