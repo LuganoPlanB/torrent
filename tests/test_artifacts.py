@@ -11,6 +11,7 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import artifacts
+import client
 from acquire import SourceError, digest
 
 
@@ -21,6 +22,7 @@ class ArtifactTransportContracts(unittest.TestCase):
         self.root = Path(temp.name)
         for name in artifacts.REQUIRED:
             (self.root / name).write_bytes(b"{}\n")
+        client.build(self.root / artifacts.CLI)
         binary = self.root / artifacts.BINARY
         binary.write_bytes(b"verified binary fixture\n")
         (self.root / (artifacts.BINARY + ".sha256")).write_text(digest(binary) + "  " + artifacts.BINARY + "\n")
@@ -59,6 +61,11 @@ class ArtifactTransportContracts(unittest.TestCase):
     def test_mismatched_build_lock_rejected(self):
         (self.root / "sources.lock.json").write_text('{"changed":true}\n')
         with self.assertRaisesRegex(SourceError, "build/lock identities"):
+            artifacts.write_manifest(self.root)
+
+    def test_cli_sidecar_and_archive_are_verified(self):
+        (self.root / (artifacts.CLI + ".sha256")).write_text("0" * 64 + "  " + artifacts.CLI + "\n")
+        with self.assertRaisesRegex(SourceError, "CLI/sidecar"):
             artifacts.write_manifest(self.root)
 
 

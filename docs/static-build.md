@@ -160,7 +160,11 @@ clean combined `scripts/build.py --terminal` build supplies real build evidence.
 
 ## Compiler-cache and CI gate
 
-`./check --full` is the cumulative L2/L1 gate. In addition to build prerequisites
+`./check --full` is the cumulative L2/L1 gate. It also builds the deterministic
+Python CLI zipapp and checks real session and separate-invocation CLI transfers
+in loopback-only namespaces before exporting those exact CLI bytes and sidecar.
+The CLI adds a Python runtime requirement; the terminal build remains static.
+In addition to build prerequisites
 it requires ccache, readelf, a host gcc for the dynamic control, bubblewrap with
 unprivileged user/network namespaces, and tic. The checksum-pinned actionlint
 validator is downloaded and extracted only in task storage. `--offline` applies

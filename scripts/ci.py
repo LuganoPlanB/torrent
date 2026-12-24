@@ -15,7 +15,7 @@ import tarfile
 
 from build import PROJECT, TARGET, SourceError, digest
 from provenance import inventory, save_inventory, verify_inventory, verify_terminal
-from artifacts import TOP_LEVEL, allowed, verify_export, write_manifest
+from artifacts import CLI, TOP_LEVEL, allowed, verify_export, write_manifest
 
 
 def key(cc, cxx):
@@ -96,8 +96,23 @@ def export_evidence(work, logs, export):
         shutil.copy2(source, target)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True).strip()
     clean = not subprocess.check_output(["git", "status", "--porcelain"], cwd=PROJECT, text=True).strip()
-    with (export / "project-source.tar").open("wb") as output:
-        subprocess.run(["git", "archive", "--format=tar", commit], cwd=PROJECT, stdout=output, check=True)
+    if clean:
+        with (export / "project-source.tar").open("wb") as output:
+            subprocess.run(["git", "archive", "--format=tar", commit], cwd=PROJECT, stdout=output, check=True)
+    else:
+        # Local rehearsals must carry the dirty candidate actually exercised, including new sources.
+        names = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=PROJECT).split(b"\0")
+        with tarfile.open(export / "project-source.tar", "w") as archive:
+            for name in sorted(set(os.fsdecode(value) for value in names if value)):
+                path = PROJECT / name
+                if path.is_symlink():
+                    raise SourceError("project source must not contain symlinks: " + name)
+                if path.is_file():
+                    info = archive.gettarinfo(str(path), arcname=name)
+                    info.mtime = info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    with path.open("rb") as source:
+                        archive.addfile(info, source)
     (export / "project.json").write_text(json.dumps(dict(commit=commit, clean=clean,
         source_archive_sha256=digest(export / "project-source.tar")), sort_keys=True, indent=2) + "\n")
     binary = export / "planb-torrent-linux-x86_64"
@@ -184,6 +199,11 @@ def phase(args):
     for name in ("engine", "terminal"):
         command(["python3", f"scripts/check-{name}.py", "--work-dir", work, "--jobs", args.jobs],
                 PROJECT, env, logs / f"{name}.log", checks)
+    command(["python3", "scripts/client.py", "--output", work / CLI], PROJECT, env, logs / "cli-build.log", checks)
+    for name in ("session", "cli"):
+        command(["python3", "scripts/check-session.py", "--binary", work / "terminal/artifacts/planb-torrent-linux-x86_64",
+                 "--work-dir", work / (name + "-check"),
+                 *(["--cli", work / CLI] if name == "cli" else [])], PROJECT, env, logs / (name + ".log"), checks)
     command(["./check"], PROJECT, env, logs / "offline.log", checks)
     build_env = json.loads((work / "environment.json").read_text())
     proof = cache_proofs(work, cache, build_env, logs, checks)
@@ -206,6 +226,8 @@ def phase(args):
     (export / (binary.name + ".sha256")).write_text(verified["binary_sha256"] + "  " + binary.name + "\n")
     for name in ("build.json", "planb-torrent.map"):
         shutil.copy2(work / "terminal/artifacts" / name, export / name)
+    for name in (CLI, CLI + ".sha256"):
+        shutil.copy2(work / name, export / name)
     (export / "statistics.json").write_text(json.dumps(values, indent=2) + "\n")
     (export / "checks.json").write_text(json.dumps(checks, indent=2) + "\n")
     if args.phase == "cold":
