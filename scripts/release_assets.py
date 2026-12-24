@@ -16,7 +16,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from artifacts import BINARY, verify_export
+from artifacts import BINARY, CLI, verify_export
+from client import verify_source as verify_cli_source
 from build import PROJECT, SourceError, digest, verified_archive
 from release_version import TAG, SHA, history, trusted
 
@@ -254,7 +255,8 @@ def verify_warm_evidence(exported):
             or summary.get("restoration_proof") != dict(hits=2, misses=0)):
         raise ReleaseError("warm compiler/cache evidence contradicts statistics or restoration proof")
     required = {"build.log", "engine.log", "terminal.log", "offline.log", "restored-terminal.log",
-                "c-cache-proof.log", "cc-cache-proof.log", "changed-input/compile.log", "changed-input/restore.log"}
+                "c-cache-proof.log", "cc-cache-proof.log", "changed-input/compile.log", "changed-input/restore.log",
+                "cli-build.log", "session.log", "cli.log"}
     records = {}
     text = {}
     for record in checks:
@@ -290,6 +292,20 @@ def verify_warm_evidence(exported):
     if records["offline.log"]["command"] != ["./check"]:
         raise ReleaseError("offline test command identity differs")
     work = next(iter(work_dirs))
+    if records["cli-build.log"]["command"] != ["python3", "scripts/client.py", "--output", work + "/" + CLI]:
+        raise ReleaseError("CLI build command identity differs")
+    for name in ("session", "cli"):
+        expected = ["python3", "scripts/check-session.py", "--binary", work + "/terminal/artifacts/" + BINARY,
+                    "--work-dir", work + "/" + name + "-check"]
+        if name == "cli":
+            expected += ["--cli", work + "/" + CLI]
+        log = name + ".log"
+        if records[log]["command"] != expected:
+            raise ReleaseError("session/CLI command identity differs")
+        marker = "test_scripted_transfer_across_separate_invocations" if name == "cli" else "test_loopback_transfer_content_and_resume"
+        if (not re.search(r"(?m)^" + marker + r" .* \.\.\. ok$", text[log])
+                or not text[log].strip().endswith("\nOK") or "skipped" in text[log]):
+            raise ReleaseError("session/CLI log does not establish a successful real transfer")
     for name, driver, source in (("c-cache-proof.log", "CC", "cache-proof.c"),
                                  ("cc-cache-proof.log", "CXX", "cache-proof.cc")):
         command = records[name]["command"]
@@ -372,6 +388,10 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
                 subprocess.run(["git", "archive", "--format=tar", plan["commit"]], cwd=project, stdout=target, check=True)
         else:
             raise ReleaseError("tested project source archive missing")
+        try:
+            verify_cli_source(exported / CLI, project_archive.read_bytes())
+        except ValueError as error:
+            raise ReleaseError(str(error)) from error
         notices = {}
         source_name = "planb-torrent-" + plan["version"] + "-source.tar"
         with tarfile.open(stage / source_name, "w") as bundle:
@@ -395,6 +415,8 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
                 + repr(plan["repository"]) + "; the released install.sh contains this exact destination binding.\n").encode())
         shutil.copyfile(exported / BINARY, stage / BINARY)
         (stage / (BINARY + ".sha256")).write_text(digest(stage / BINARY) + "  " + BINARY + "\n")
+        for name in (CLI, CLI + ".sha256"):
+            shutil.copyfile(exported / name, stage / name)
         installer = (project / "install.sh").read_text()
         if installer.count("PROJECT_REPOSITORY=''\n") != 1:
             raise ReleaseError("installer binding template changed")
@@ -411,7 +433,7 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
             notices=sorted(notices),
             redistribution=json.loads((project / "redistribution-review.json").read_text()))
         (stage / "provenance.json").write_bytes(canonical(provenance))
-        names=[BINARY, BINARY + ".sha256", source_name, "install.sh", "NOTICES.txt", "BUILD.md", "provenance.json"]
+        names=[BINARY, BINARY + ".sha256", CLI, CLI + ".sha256", source_name, "install.sh", "NOTICES.txt", "BUILD.md", "provenance.json"]
         manifest=dict(schema=1,version=plan["version"],commit=plan["commit"],repository=plan["repository"],
             rehearsal=rehearsal,assets={name:dict(sha256=digest(stage/name),bytes=(stage/name).stat().st_size) for name in names})
         (stage / "release-manifest.json").write_bytes(canonical(manifest))
@@ -428,7 +450,7 @@ def verify_package(root):
     if not TAG.fullmatch(manifest.get("version", "")) or not SHA.fullmatch(manifest.get("commit", "")):
         raise ReleaseError("invalid package version/source commit")
     source_name = "planb-torrent-" + manifest["version"] + "-source.tar"
-    required = {BINARY, BINARY + ".sha256", source_name, "install.sh", "NOTICES.txt", "BUILD.md", "provenance.json"}
+    required = {BINARY, BINARY + ".sha256", CLI, CLI + ".sha256", source_name, "install.sh", "NOTICES.txt", "BUILD.md", "provenance.json"}
     if set(manifest["assets"]) != required:
         raise ReleaseError("required release assets missing or unexpected")
     if {p.name for p in root.iterdir()} != set(manifest["assets"]) | {"release-manifest.json"}:
@@ -441,6 +463,8 @@ def verify_package(root):
             raise ReleaseError("package asset conflict: " + name)
     if (root / (BINARY + ".sha256")).read_text() != digest(root / BINARY) + "  " + BINARY + "\n":
         raise ReleaseError("noncanonical release sidecar")
+    if (root / (CLI + ".sha256")).read_text() != digest(root / CLI) + "  " + CLI + "\n":
+        raise ReleaseError("noncanonical CLI sidecar")
     provenance = json.loads((root / "provenance.json").read_text())
     if any(provenance.get(key) != manifest.get(key) for key in ("commit", "version", "repository", "rehearsal")):
         raise ReleaseError("package provenance identity mismatch")
@@ -450,6 +474,10 @@ def verify_package(root):
             raise ReleaseError("duplicate source bundle entries")
         expected = {"archives/" + name: checksum for name, checksum in provenance["source_archives"].items()}
         expected["project-source.tar"] = provenance["project_source_sha256"]
+        try:
+            verify_cli_source(root / CLI, bundle.extractfile("project-source.tar").read())
+        except ValueError as error:
+            raise ReleaseError(str(error)) from error
         if not (set(expected) | {"BUILD.md", "INSTALLER-BINDING.txt", "release-sources.lock.json", "redistribution-review.json"}
                 | {"notices/" + name for name in provenance["notices"]}) <= set(names):
             raise ReleaseError("source, instructions or notices missing from bundle")

@@ -30,6 +30,11 @@ Add its `bin` directory to PATH in your own shell. See [release assembly and
 recovery](docs/release.md) for source contents, publication gates and the local
 interrupted-upload rehearsal. The placeholder URL is not a published release.
 
+For scripts, use the separate [shared-session CLI](docs/cli.md) with add, list,
+pause, resume and status commands and versioned JSON output. It requires Python
+3.11+ and controls one private engine. The original terminal invocation and
+installer remain unchanged.
+
 ## Verify and acquire sources
 
 Prerequisites: Linux, Python 3.11 or newer, and curl with HTTPS support for online
