@@ -1,0 +1,105 @@
+name: Static musl client
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+concurrency:
+  group: static-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cold:
+    runs-on: ubuntu-24.04
+    outputs:
+      identity: ${{ steps.build.outputs.identity }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Provision required hosted-runner tools and preflight namespaces
+        run: bash .github/scripts/setup-runner.sh
+      - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        id: musl
+        with:
+          target_arch: x86_64
+          version: v2.5.0
+          sha256: 5e2c22c32f4618c778d95f715e79f25c47bdac3589f9eba4717fb59d5697485e
+      - name: Give the action compiler a stable job-local path
+        id: toolchain
+        env:
+          ACTION_CC: ${{ steps.musl.outputs.CC }}
+          ACTION_CXX: ${{ steps.musl.outputs.CXX }}
+        run: >-
+          python3 scripts/stabilize-toolchain.py --cc "$ACTION_CC" --cxx "$ACTION_CXX"
+          --destination "$RUNNER_TEMP/planb-toolchain"
+      - name: Validate workflow
+        run: python3 scripts/check-workflow.py --tools-dir "$RUNNER_TEMP/tools"
+      - name: Cold build and cumulative checks
+        id: build
+        env:
+          MUSL_CC: ${{ steps.toolchain.outputs.CC }}
+          MUSL_CXX: ${{ steps.toolchain.outputs.CXX }}
+        run: >-
+          python3 scripts/ci.py cold --work-dir "$RUNNER_TEMP/cold"
+          --download-dir "$RUNNER_TEMP/downloads" --cache-dir "$RUNNER_TEMP/compiler-cache"
+          --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          path: ${{ runner.temp }}/compiler-cache
+          key: static-${{ steps.build.outputs.identity }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cold-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cold/export
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 7
+  warm:
+    needs: cold
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Provision required hosted-runner tools and preflight namespaces
+        run: bash .github/scripts/setup-runner.sh
+      - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        id: musl
+        with:
+          target_arch: x86_64
+          version: v2.5.0
+          sha256: 5e2c22c32f4618c778d95f715e79f25c47bdac3589f9eba4717fb59d5697485e
+      - name: Give the action compiler a stable job-local path
+        id: toolchain
+        env:
+          ACTION_CC: ${{ steps.musl.outputs.CC }}
+          ACTION_CXX: ${{ steps.musl.outputs.CXX }}
+        run: >-
+          python3 scripts/stabilize-toolchain.py --cc "$ACTION_CC" --cxx "$ACTION_CXX"
+          --destination "$RUNNER_TEMP/planb-toolchain"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cold-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cold-artifacts
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          path: ${{ runner.temp }}/compiler-cache
+          key: static-${{ needs.cold.outputs.identity }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Restore cache, rebuild clean objects and test changed input
+        env:
+          MUSL_CC: ${{ steps.toolchain.outputs.CC }}
+          MUSL_CXX: ${{ steps.toolchain.outputs.CXX }}
+        run: >-
+          python3 scripts/ci.py warm --work-dir "$RUNNER_TEMP/warm"
+          --download-dir "$RUNNER_TEMP/downloads" --cache-dir "$RUNNER_TEMP/compiler-cache"
+          --bundle-dir "$RUNNER_TEMP/cold-artifacts" --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-linux-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/warm/export
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 7

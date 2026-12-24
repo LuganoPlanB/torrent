@@ -1,0 +1,25 @@
+--- a/test/src/test_session_storer.cc
++++ b/test/src/test_session_storer.cc
+@@ -5,7 +5,7 @@
+ #include <cerrno>
+ #include <cstdlib>
+ #include <dirent.h>
+-#include <dlfcn.h>
++#include <sys/syscall.h>
+ #include <fstream>
+ #include <sstream>
+ #include <sys/stat.h>
+@@ -42,10 +42,9 @@
+     return -1;
+   }
+ 
+-  static auto real_fchmod = reinterpret_cast<int (*)(int, mode_t)>(dlsym(RTLD_NEXT, "fchmod"));
+-  if (real_fchmod == nullptr)
+-    std::abort();
+-  return real_fchmod(fd, mode);
++  // Modified by planb-torrent, 2026-12-24: preserve error injection in
++  // static Linux tests without requiring dynamic symbol interposition.
++  return static_cast<int>(::syscall(SYS_fchmod, fd, mode));
+ }
+ 
+ namespace {
