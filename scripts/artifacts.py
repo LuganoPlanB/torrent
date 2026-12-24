@@ -8,7 +8,8 @@ from acquire import SourceError, digest
 BINARY = "planb-torrent-linux-x86_64"
 REQUIRED = {BINARY, BINARY + ".sha256", "build.json", "planb-torrent.map", "statistics.json", "checks.json", "summary.json",
             "dependencies.lock.json", "sources.lock.json"}
-TOP_LEVEL = REQUIRED | {"compiler-cache.tar", "cache.json", "cache-inventory.json", "manifest.json"}
+TOP_LEVEL = REQUIRED | {"compiler-cache.tar", "cache.json", "cache-inventory.json", "manifest.json",
+                        "project.json", "project-source.tar"}
 CI_LOGS = {"build.log", "engine.log", "terminal.log", "offline.log", "restored-terminal.log",
            "c-cache-proof.log", "cc-cache-proof.log"}
 RUNTIME = {"result.json", "terminal.elf.txt", "terminal.tls-paths.txt", "dynamic.elf.txt", "terminal.pty", "help.txt", "tic.stdout", "tic.stderr"}
