@@ -89,7 +89,7 @@ with the tested project source archive. Local dirty rehearsals archive the
 current tracked and untracked source bytes; production still requires the exact
 clean Git archive. The source tar contains the exact tested project source
 archive, both complete upstream source archives, every selected dependency
-source (including test-only CppUnit), GCC/musl runtime sources and the selected
+source (including test-only CppUnit), GCC runtime sources and the selected
 SDK build recipe with its patches. Project source carries the build/install
 scripts, locks and explicit test patches. No SDK binary archive or unrelated
 SDK libraries are redistributed. Source archives preserve all per-file notices;
@@ -98,11 +98,14 @@ nlohmann JSON, tinyxml2 and zlib notices. Build instructions and the installer
 binding transformation accompany them. All archived inputs are digest checked
 again when verifying the package.
 
-`release-sources.lock.json` records GCC 16.2.0 and musl 1.2.6 from the selected
-SDK README and recipe, pins their exact source archives to the SDK recipe's
-hashes, and includes the recipe at `e8a2d316dd0ebcf1da8582f064094d1da30a8610`.
-This establishes available source identities. It does not prove that rebuilding
-them reproduces the SDK's runtime archives. The production gate remains closed
+Dyne supplies the prebuilt musl runtime for all four targets. Packaging
+neither fetches nor bundles a separate musl source archive. It verifies
+[the musl 1.2.6 copyright notice](../notices/musl-COPYRIGHT) against
+`release-sources.lock.json` and includes it in `NOTICES.txt` and the bundle.
+The lock retains GCC 16.2.0 sources and the Dyne SDK build recipe at
+`e8a2d316dd0ebcf1da8582f064094d1da30a8610` for toolchain provenance.
+
+The production gate remains closed
 in `redistribution-review.json`: applicable GPLv2/LibreSSL grants, runtime
 exceptions/provenance and the udns source/relinking route still need a recorded
 review. Approval must name its review evidence and bind the exact dependency,
