@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T06:02:17Z",
+  "title": "Design System: planb-torrent desktop",
+  "extensions": {
+    "motion": [{"name": "reduced-motion", "value": "disabled", "purpose": "Immediate state feedback without decorative animation."}],
+    "breakpoints": [{"name": "stack-details", "value": "75 current font heights"}],
+    "native": {"theme": "ImKit PrecisionLight", "density": "Compact", "paneFocus": "full border plus text", "focusBorderPixels": 2, "scalesTested": [1, 1.5]}
+  },
+  "components": [
+    {"name": "Native view picker", "kind": "nav", "description": "ImKit Combo over six snapshot views; C++ implementation is authoritative.", "source": "desktop/workspace.cpp"},
+    {"name": "Stable transfer selection", "kind": "custom", "description": "Native table and ImKit Selectable keyed by info hash.", "source": "desktop/workspace.cpp"}
+  ],
+  "narrative": {
+    "northStar": "Keep the selected transfer in place",
+    "overview": "A dense native workspace for shared session navigation.",
+    "keyCharacteristics": ["Visible pane focus", "Independent scrolling", "Stable IDs", "Explicit demonstration state"],
+    "rules": [{"name": "Single scale projection", "body": "Apply the host-owned theme once before NewFrame.", "section": "typography"}],
+    "dos": ["Preserve selection across sorting and reflow", "Pair color with state text"],
+    "donts": ["Invent missing engine metrics", "Hide full names permanently"]
+  }
+}
