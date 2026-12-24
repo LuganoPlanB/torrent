@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "patches": [],
+  "sources": [
+    {
+      "name": "libtorrent",
+      "repository": "https://github.com/rakshasa/libtorrent",
+      "revision": "274bfa62234daa02dcf26d2663983e37bcf0e5fa",
+      "tree": "58656a46c14090dc25bd4abdca598d9e99ec31a2",
+      "archive_sha256": "36b7afc0fdeb8708cc6fd310c82e1ebf250d6a9e88461fa78483324c4f129d13"
+    },
+    {
+      "name": "rtorrent",
+      "repository": "https://github.com/rakshasa/rtorrent",
+      "revision": "28205997c576a9361154ac1c5392ceac7a0c4813",
+      "tree": "6199558e38027bc1081d22116c2ed24fb2fdccd7",
+      "archive_sha256": "da3065d65c09d1e58ca6c2e4dae9d87a89aa3cea09bd3979d818e47d430dbd0a"
+    }
+  ]
+}
