@@ -16,6 +16,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import cross
 from artifacts import BINARY, CLI, verify_export
 from client import verify_source as verify_cli_source
 from build import PROJECT, SourceError, digest, verified_archive
@@ -35,12 +36,16 @@ def binding(project):
             ("dependencies.lock.json", "sources.lock.json", "release-sources.lock.json")}
 
 
-def publication_guard(project, plan, event, env):
-    config = json.loads((project / "release-config.json").read_text())
+def review_current(project):
     review = json.loads((project / "redistribution-review.json").read_text())
+    return bool(review.get("approved") is True and review.get("review") and review.get("binding") == binding(project))
+
+
+def publication_guard(project, plan, event, env, *, packaging=False):
+    config = json.loads((project / "release-config.json").read_text())
     if config.get("publication_enabled") is not True or not trusted(config, event, env):
         raise ReleaseError("publication disabled or destination/event untrusted")
-    if review.get("approved") is not True or not review.get("review") or review.get("binding") != binding(project):
+    if not packaging and not review_current(project):
         raise ReleaseError("redistribution review incomplete or bound to different inputs")
     if (plan.get("eligible") is not True or not TAG.fullmatch(plan.get("version", ""))
             or plan.get("repository") != config["repository"] or plan.get("commit") != env["GITHUB_SHA"]
@@ -345,7 +350,53 @@ def verify_project_source(project, exported, plan):
         raise ReleaseError("candidate Git source could not be verified") from error
 
 
-def package(project, exported, downloads, runtime_downloads, plan, output, identity, rehearsal=False, offline=True):
+def cross_identities(api, directory, plan, env):
+    """Match each matrix artifact to this run, including partial job retries."""
+    run_id = env["GITHUB_RUN_ID"]
+    listing = api.call("GET", f"/actions/runs/{run_id}/artifacts?per_page=100")
+    if not listing or listing["total_count"] != len(listing["artifacts"]):
+        raise ReleaseError("incomplete cross artifact listing")
+    identities = {}
+    for arch in cross.TARGETS:
+        name = "cross-" + arch
+        matches = [item for item in listing["artifacts"] if item["name"] == name]
+        if len(matches) != 1:
+            raise ReleaseError("missing or duplicate artifact: " + name)
+        item = matches[0]
+        checksum = (item.get("digest") or "").removeprefix("sha256:")
+        identities[arch] = artifact_identity(api, item["id"], checksum, plan, env, name)
+        verify_downloaded_artifact(api, item["id"], checksum, directory / name)
+    return identities
+
+
+def stage_cross(project, directory, stage, plan):
+    pins = json.loads((project / "dependencies.lock.json").read_text())["cross_sdks"]
+    if set(pins) != set(cross.TARGETS) or {p.name for p in directory.iterdir()} != {
+            "cross-" + arch for arch in cross.TARGETS}:
+        raise ReleaseError("incomplete or unexpected cross-target set")
+    receipts = {}
+    for arch, (driver, _, _) in cross.TARGETS.items():
+        folder = directory / ("cross-" + arch)
+        name = cross.binary_name(arch)
+        if (folder.is_symlink() or {p.name for p in folder.iterdir()} != {name, "receipt.json"}
+                or any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
+            raise ReleaseError("invalid cross artifact: " + arch)
+        receipt = json.loads((folder / "receipt.json").read_text())
+        target = stage / name
+        shutil.copyfile(folder / name, target)
+        expected = dict(arch=arch, commit=plan["commit"], sdk=pins[arch], binary_sha256=digest(target),
+                        smoke=driver, dependencies_lock_sha256=digest(project / "dependencies.lock.json"),
+                        sources_lock_sha256=digest(project / "sources.lock.json"))
+        if any(receipt.get(k) != v for k, v in expected.items()):
+            raise ReleaseError("cross-build evidence mismatch: " + arch)
+        cross.inspect(target, arch)
+        (stage / (name + ".sha256")).write_text(digest(target) + "  " + name + "\n")
+        receipts[arch] = receipt
+    return receipts
+
+
+def package(project, exported, downloads, runtime_downloads, plan, output, identity, rehearsal=False,
+            offline=True, cross_dir=None):
     if output.exists():
         raise ReleaseError("package output already exists; preserve it")
     if not TAG.fullmatch(plan.get("version", "")) or not SHA.fullmatch(plan.get("commit", "")):
@@ -413,6 +464,9 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
             add_bytes(bundle, "BUILD.md", instructions)
             add_bytes(bundle, "INSTALLER-BINDING.txt", ("Replace PROJECT_REPOSITORY='' in the archived install.sh with "
                 + repr(plan["repository"]) + "; the released install.sh contains this exact destination binding.\n").encode())
+        if not rehearsal and dependency.get("cross_sdks") and cross_dir is None:
+            raise ReleaseError("production package requires all Linux targets")
+        receipts = stage_cross(project, cross_dir, stage, plan) if cross_dir else {}
         shutil.copyfile(exported / BINARY, stage / BINARY)
         (stage / (BINARY + ".sha256")).write_text(digest(stage / BINARY) + "  " + BINARY + "\n")
         for name in (CLI, CLI + ".sha256"):
@@ -430,10 +484,11 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
             binary_sha256=digest(stage / BINARY), build=json.loads((exported / "build.json").read_text()),
             checks=summary, project_source_sha256=digest(project_archive), source_inputs=binding(project),
             source_archives={item["name"]: item["sha256"] for item, _ in inputs},
-            notices=sorted(notices),
+            notices=sorted(notices), cross_targets=receipts,
             redistribution=json.loads((project / "redistribution-review.json").read_text()))
         (stage / "provenance.json").write_bytes(canonical(provenance))
         names=[BINARY, BINARY + ".sha256", CLI, CLI + ".sha256", source_name, "install.sh", "NOTICES.txt", "BUILD.md", "provenance.json"]
+        names += [cross.binary_name(arch) + suffix for arch in receipts for suffix in ("", ".sha256")]
         manifest=dict(schema=1,version=plan["version"],commit=plan["commit"],repository=plan["repository"],
             rehearsal=rehearsal,assets={name:dict(sha256=digest(stage/name),bytes=(stage/name).stat().st_size) for name in names})
         (stage / "release-manifest.json").write_bytes(canonical(manifest))
@@ -451,6 +506,9 @@ def verify_package(root):
         raise ReleaseError("invalid package version/source commit")
     source_name = "planb-torrent-" + manifest["version"] + "-source.tar"
     required = {BINARY, BINARY + ".sha256", CLI, CLI + ".sha256", source_name, "install.sh", "NOTICES.txt", "BUILD.md", "provenance.json"}
+    with_cross = any(cross.binary_name(arch) in manifest["assets"] for arch in cross.TARGETS)
+    if with_cross:
+        required.update(cross.binary_name(arch) + suffix for arch in cross.TARGETS for suffix in ("", ".sha256"))
     if set(manifest["assets"]) != required:
         raise ReleaseError("required release assets missing or unexpected")
     if {p.name for p in root.iterdir()} != set(manifest["assets"]) | {"release-manifest.json"}:
@@ -466,6 +524,17 @@ def verify_package(root):
     if (root / (CLI + ".sha256")).read_text() != digest(root / CLI) + "  " + CLI + "\n":
         raise ReleaseError("noncanonical CLI sidecar")
     provenance = json.loads((root / "provenance.json").read_text())
+    receipts = provenance.get("cross_targets", {})
+    if set(receipts) != (set(cross.TARGETS) if with_cross else set()):
+        raise ReleaseError("incomplete cross-target provenance")
+    for arch, receipt in receipts.items():
+        name = cross.binary_name(arch)
+        checksum = digest(root / name)
+        if (receipt.get("arch") != arch or receipt.get("commit") != manifest["commit"]
+                or receipt.get("binary_sha256") != checksum
+                or (root / (name + ".sha256")).read_text() != checksum + "  " + name + "\n"):
+            raise ReleaseError("cross-target checksum or identity mismatch: " + arch)
+        cross.inspect(root / name, arch)
     if any(provenance.get(key) != manifest.get(key) for key in ("commit", "version", "repository", "rehearsal")):
         raise ReleaseError("package provenance identity mismatch")
     with tarfile.open(root / source_name) as bundle:
@@ -557,6 +626,7 @@ def main():
     pack = sub.add_parser("package")
     for name in ("export-dir", "download-dir", "runtime-dir", "plan", "output"):
         pack.add_argument("--" + name, type=Path, required=True)
+    pack.add_argument("--cross-dir", type=Path)
     pack.add_argument("--rehearsal", action="store_true")
     pack.add_argument("--offline", action="store_true")
     pack.add_argument("--artifact-id")
@@ -577,7 +647,7 @@ def main():
             identity = dict(kind="local-rehearsal", run_id=None, artifact_id=None)
         else:
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-            publication_guard(PROJECT, plan, event, os.environ)
+            publication_guard(PROJECT, plan, event, os.environ, packaging=args.command == "package")
             api = GitHubAPI(plan["repository"], os.environ.get("GH_TOKEN", ""))
             artifact_identity(api, args.plan_artifact_id, args.plan_artifact_digest, plan, os.environ)
             verify_downloaded_artifact(api, args.plan_artifact_id, args.plan_artifact_digest, args.plan.parent)
@@ -587,9 +657,12 @@ def main():
                 identity = artifact_identity(api, args.artifact_id, args.artifact_digest, plan, os.environ,
                     "verified-linux-x86_64-" + os.environ["GITHUB_RUN_ID"] + "-" + attempt)
                 verify_downloaded_artifact(api, args.artifact_id, args.artifact_digest, args.export_dir)
+                if not args.cross_dir:
+                    raise ReleaseError("cross artifacts required")
+                identity["cross"] = cross_identities(api, args.cross_dir, plan, os.environ)
         if args.command == "package":
             result = package(PROJECT, args.export_dir, args.download_dir, args.runtime_dir, plan,
-                             args.output, identity, args.rehearsal, args.offline)
+                             args.output, identity, args.rehearsal, args.offline, args.cross_dir)
         else:
             artifact_identity(api, args.artifact_id, args.artifact_digest, plan, os.environ)
             verify_downloaded_artifact(api, args.artifact_id, args.artifact_digest, args.package)
@@ -597,6 +670,12 @@ def main():
             original = provenance["ci_artifact"]
             artifact_identity(api, original["id"], original["digest"].removeprefix("sha256:"),
                               plan, os.environ, original["name"])
+            if (set(original.get("cross", {})) != set(cross.TARGETS)
+                    or set(provenance.get("cross_targets", {})) != set(cross.TARGETS)):
+                raise ReleaseError("publication requires all cross targets")
+            for arch, item in original["cross"].items():
+                artifact_identity(api, item["id"], item["digest"].removeprefix("sha256:"),
+                                  plan, os.environ, "cross-" + arch)
             result = publish(api, args.package, plan)
         print(json.dumps(result, sort_keys=True))
     except (ReleaseError, SourceError) as error:

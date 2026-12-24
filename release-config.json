@@ -1,5 +1,5 @@
 {
-  "repository": null,
-  "default_branch": null,
-  "publication_enabled": false
+  "repository": "LuganoPlanB/torrent",
+  "default_branch": "main",
+  "publication_enabled": true
 }

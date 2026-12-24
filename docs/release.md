@@ -6,12 +6,12 @@ The workflow pins v1.12.0 at `46feaa27e7375da0e3d602721e9fb9573598b880`.
 Its metadata, implementation and packaged Node 24 entry point were inspected.
 `semver-action.lock.json` also pins the source archive used by local tests.
 
-The production destination is unknown. `release-config.json` deliberately has
-null repository and default branch bindings. Version planning returns an
-ineligible result until those fields identify the confirmed destination.
-`publication_enabled` is false. Only the publication job has repository write
-permission, and its script additionally requires destination-bound authority
-and a current redistribution review before accessing the publication API.
+The destination is `LuganoPlanB/torrent` on `main`. Pull requests build and
+verify the [four Linux targets](static-build.md#linux-targets) with read-only
+permissions. A trusted push can package a candidate after all four pass.
+Only the publish job has write permission. It remains skipped until the
+redistribution review is approved and bound to the current lock files.
+The publisher independently rechecks that approval and the destination.
 
 After both cold and warm CI jobs pass, the version job checks out the exact
 tested event SHA with complete history and tags. Only a push to the configured
@@ -75,8 +75,13 @@ actual SHA-256 to match the upload digest, and compare every extracted file
 against that ZIP. They do not rely on a downloader's digest warning.
 No executable is rebuilt, stripped or otherwise changed during packaging.
 
-The package contains ten release assets: `planb-torrent-linux-x86_64`, its
-canonical `.sha256` sidecar, `planb-torrent-vVERSION-source.tar`, the fixed-origin
+Each cross job exports a binary and a receipt identifying its tested commit,
+SDK, input locks and QEMU driver. Packaging verifies the three artifact ZIPs
+against the run and commit and checks each receipt and ELF before assembly.
+
+The production package contains sixteen assets. Each of the four targets
+ships `planb-torrent-linux-TARGET` and a canonical `.sha256` sidecar.
+The remaining assets are `planb-torrent-vVERSION-source.tar`, the fixed-origin
 `install.sh`, `NOTICES.txt`, `BUILD.md`, `provenance.json` and
 `release-manifest.json`, plus `planb-torrent-cli.pyz` and its `.sha256` sidecar.
 The CLI is a deterministic Python 3 zipapp; package checks compare its members
@@ -163,6 +168,11 @@ the checker supplies the verified action path. The full gate does not skip them.
 packaging, source-integrity, artifact-binding, permission, interruption/rerun,
 starter recovery and conflict-refusal fixtures. Real GitHub REST publication and
 hosted Actions remain separately unverified until authorized execution.
+
+For a four-target rehearsal, place the three outputs from `scripts/cross.py`
+under one directory as `cross-arm_64`, `cross-arm_hf` and `cross-riscv_64`.
+Pass that parent with `--cross-dir` to the package command. Omitting it is
+supported only for a local x86-64 rehearsal with the current lock.
 
 For a real-binary local rehearsal, create a fixture version plan with
 `eligible: true`, version, tested source commit, fixture `owner/repository`,

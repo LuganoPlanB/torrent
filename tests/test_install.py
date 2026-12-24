@@ -153,11 +153,23 @@ else:
         self.assertEqual(self.requests(), [])
 
     def test_unsupported_targets_fail_before_network(self):
-        for host_os, machine in (("Darwin", "x86_64"), ("Linux", "aarch64"), ("Linux", "i686")):
+        for host_os, machine in (("Darwin", "x86_64"), ("Linux", "armv6l"), ("Linux", "i686")):
             with self.subTest(target=(host_os, machine)):
                 self.env.update(FIXTURE_OS=host_os, FIXTURE_MACHINE=machine)
                 self.reject(["v0.1.0"], "unsupported target")
         self.assertEqual(self.requests(), [])
+
+    def test_cross_targets_select_matching_binary_and_sidecar(self):
+        for machine, arch in (("aarch64", "arm_64"), ("arm64", "arm_64"),
+                              ("armv7l", "arm_hf"), ("armv8l", "arm_hf"), ("riscv64", "riscv_64")):
+            with self.subTest(machine=machine):
+                self.env["FIXTURE_MACHINE"] = machine
+                name = "planb-torrent-linux-" + arch
+                self.sidecar.write_text(hashlib.sha256(self.payload.read_bytes()).hexdigest() + f"  {name}\n")
+                result = self.run_installer("v0.1.0")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([args[-1].split("/")[-1] for args in self.requests()[-2:]],
+                                 [name, name + ".sha256"])
 
     def test_amd64_alias_selects_x86_64(self):
         self.env["FIXTURE_MACHINE"] = "amd64"
