@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from build import PROJECT, digest
+from artifacts import CLI
 from release_assets import ReleaseError, publish, verify_package
 
 sys.path.insert(0, str(PROJECT / "tests"))
@@ -93,12 +94,22 @@ else:
     runtime=args.work_dir/"installed-runtime"
     runtime.mkdir()
     checker.runtime_checks(args.terminal_work_dir,installed,runtime)
+    installed_cli = installed.parent / CLI
+    shutil.copyfile(api_root / CLI, installed_cli)
+    if digest(installed_cli) != manifest["assets"][CLI]["sha256"]:
+        raise ReleaseError("downloaded CLI differs from verified release bytes")
+    installed_cli.chmod(0o755)
+    with (args.work_dir / "installed-cli.log").open("w") as log:
+        subprocess.run([sys.executable, str(PROJECT / "scripts/check-session.py"), "--binary", str(installed),
+                        "--cli", str(installed_cli), "--work-dir", str(args.work_dir / "installed-cli")],
+                       env=env, cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
     result=dict(status="local-rehearsal-passed",binary_sha256=digest(installed),
-        package_manifest_sha256=digest(args.package/"release-manifest.json"),assets=8,
+        package_manifest_sha256=digest(args.package/"release-manifest.json"),assets=len(manifest["assets"])+1,
+        cli_sha256=digest(installed_cli),cli="installed zipapp; real isolated separate-invocation transfer",
         interrupted=True,recovered=True,idempotent=True,READMECommand=command,
         publicReleaseURL=None,githubRun=None,network="fixture-only installer; isolated PTY namespace")
     (args.work_dir/"result.json").write_text(json.dumps(result,indent=2)+"\n")
-    print("PASS local release rehearsal: interrupted draft, rerun, 8 downloaded assets verified, README install, help and PTY")
+    print("PASS local release rehearsal: interrupted draft, rerun, 10 downloaded assets verified, README install, help, PTY and CLI transfer")
 
 
 if __name__ == "__main__":

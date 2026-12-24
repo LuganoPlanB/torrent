@@ -4,13 +4,14 @@ from pathlib import Path, PurePosixPath
 import re
 
 from acquire import SourceError, digest
+from client import NAME as CLI, verify as verify_cli
 
 BINARY = "planb-torrent-linux-x86_64"
-REQUIRED = {BINARY, BINARY + ".sha256", "build.json", "planb-torrent.map", "statistics.json", "checks.json", "summary.json",
+REQUIRED = {BINARY, BINARY + ".sha256", CLI, CLI + ".sha256", "build.json", "planb-torrent.map", "statistics.json", "checks.json", "summary.json",
             "dependencies.lock.json", "sources.lock.json"}
 TOP_LEVEL = REQUIRED | {"compiler-cache.tar", "cache.json", "cache-inventory.json", "manifest.json",
                         "project.json", "project-source.tar"}
-CI_LOGS = {"build.log", "engine.log", "terminal.log", "offline.log", "restored-terminal.log",
+CI_LOGS = {"build.log", "engine.log", "terminal.log", "offline.log", "restored-terminal.log", "cli-build.log", "session.log", "cli.log",
            "c-cache-proof.log", "cc-cache-proof.log"}
 RUNTIME = {"result.json", "terminal.elf.txt", "terminal.tls-paths.txt", "dynamic.elf.txt", "terminal.pty", "help.txt", "tic.stdout", "tic.stderr"}
 CHECK_METADATA = RUNTIME | {"audit.json", "audit-link.log", "test-patches.log", "production-archive.sha256", "engine-tests.log", "client-tests.log"}
@@ -80,6 +81,12 @@ def verify_export(root):
         if path.is_symlink() or path.stat().st_size != item["bytes"] or digest(path) != item["sha256"]:
             raise SourceError(f"artifact content mismatch: {name}")
     binary_hash = digest(root / BINARY)
+    if (root / (CLI + ".sha256")).read_text() != digest(root / CLI) + "  " + CLI + "\n":
+        raise SourceError("artifact CLI/sidecar identities differ")
+    try:
+        verify_cli(root / CLI)
+    except (ValueError, SyntaxError) as error:
+        raise SourceError("invalid packaged CLI") from error
     build = json.loads((root / "build.json").read_text())
     if ((root / (BINARY + ".sha256")).read_text().split() != [binary_hash, BINARY] or
             build["binary_sha256"] != binary_hash):

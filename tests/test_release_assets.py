@@ -16,6 +16,7 @@ from urllib.error import HTTPError
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "scripts"))
 import artifacts
+import client
 from build import SourceError, digest
 import release_assets as release
 from release_fixture import LocalReleaseAPI
@@ -31,6 +32,9 @@ class ReleaseContracts(unittest.TestCase):
         (self.project / "docs").mkdir()
         (self.project / "docs/static-build.md").write_text("Fixture build instructions.\n")
         (self.project / "install.sh").write_text("#!/bin/sh\nPROJECT_REPOSITORY=''\n")
+        (self.project / "scripts").mkdir()
+        for name in ("cli.py", "session.py"):
+            shutil.copyfile(PROJECT / "scripts" / name, self.project / "scripts" / name)
         self.downloads = self.root / "downloads"
         self.downloads.mkdir()
         sources = []
@@ -46,6 +50,7 @@ class ReleaseContracts(unittest.TestCase):
         self.export.mkdir()
         for name in artifacts.REQUIRED:
             (self.export / name).write_bytes(b"{}\n")
+        client.build(self.export / artifacts.CLI)
         for name in ("sources.lock.json", "dependencies.lock.json"):
             shutil.copyfile(self.project / name, self.export / name)
         (self.export / artifacts.BINARY).write_bytes(b"verified fixture binary\n")
@@ -56,6 +61,8 @@ class ReleaseContracts(unittest.TestCase):
         self.warm_evidence()
         with tarfile.open(self.export / "project-source.tar", "w") as bundle:
             release.add_bytes(bundle, "fixture-source/README", b"application sources\n")
+            for name in ("cli.py", "session.py"):
+                release.add_bytes(bundle, "scripts/" + name, (self.project / "scripts" / name).read_bytes())
         artifacts.write_manifest(self.export)
         self.plan = dict(eligible=True, version="v0.1.0", commit="a"*40, repository="fixture/planb", default_branch="main", tags={})
         self.output = self.root / "package"
@@ -83,11 +90,16 @@ class ReleaseContracts(unittest.TestCase):
             "changed-input/compile.log":["make","-j2","V=1"],
             "changed-input/restore.log":["make","-j2","V=1"],
             "restored-terminal.log":["python3","scripts/check-terminal.py","--work-dir",work,"--jobs","2"]}
+        commands.update({"cli-build.log":["python3","scripts/client.py","--output",work+"/"+artifacts.CLI],
+            "session.log":["python3","scripts/check-session.py","--binary",work+"/terminal/artifacts/"+artifacts.BINARY,"--work-dir",work+"/session-check"],
+            "cli.log":["python3","scripts/check-session.py","--binary",work+"/terminal/artifacts/"+artifacts.BINARY,"--work-dir",work+"/cli-check","--cli",work+"/"+artifacts.CLI]})
         terminal=("PASS minimal-root PTY: empty root, default config, local torrent state, Ctrl-Q clean quit\n"
                   "PASS minimal-root PTY: OpenSSL 3 config root, default config, local torrent state, Ctrl-Q clean quit\n"
                   "PASS upstream client suite: 3 executed, 0 failed, 0 skipped\n")
         logs={"engine.log":"PASS upstream engine suite: 9 executed, 0 failed, 0 skipped\n",
               "terminal.log":terminal,"restored-terminal.log":terminal,"offline.log":"Ran 3 tests in 0.1s\n\nOK\n"}
+        logs.update({"session.log":"test_loopback_transfer_content_and_resume (test_session.RealSession) ... ok\nRan 9 tests in 0.1s\n\nOK\n",
+                     "cli.log":"test_scripted_transfer_across_separate_invocations (test_cli.RealCLI) ... ok\nRan 4 tests in 0.1s\n\nOK\n"})
         checks=[]
         for name,command in commands.items():
             path=self.export/"logs"/name
@@ -133,12 +145,21 @@ class ReleaseContracts(unittest.TestCase):
         self.assertTrue(provenance["rehearsal"])
         self.assertEqual(len(provenance["source_archives"]), 4)
         self.assertEqual(len(provenance["notices"]), 4)
-        self.assertEqual(len(manifest["assets"]), 7)
+        self.assertEqual(len(manifest["assets"]), 9)
         self.assertIn("PROJECT_REPOSITORY='fixture/planb'", (self.output / "install.sh").read_text())
 
     def test_missing_source_stops_before_output(self):
         (self.downloads / "runtime.tar.gz").unlink()
         with self.assertRaisesRegex(SourceError, "missing offline"):
+            self.package()
+        self.assertFalse(self.output.exists())
+
+    def test_cli_must_equal_tested_source_archive(self):
+        with tarfile.open(self.export / "project-source.tar", "w") as archive:
+            release.add_bytes(archive, "scripts/cli.py", b"substituted source")
+            release.add_bytes(archive, "scripts/session.py", (self.project / "scripts/session.py").read_bytes())
+        artifacts.write_manifest(self.export)
+        with self.assertRaisesRegex(release.ReleaseError, "CLI differs from tested project source"):
             self.package()
         self.assertFalse(self.output.exists())
 
@@ -177,7 +198,7 @@ class ReleaseContracts(unittest.TestCase):
     def test_each_required_warm_check_must_exist(self):
         self.live_evidence()
         original=json.loads((self.export/"summary.json").read_text())
-        for name in ("build.log","engine.log","terminal.log","offline.log","restored-terminal.log"):
+        for name in ("build.log","engine.log","terminal.log","offline.log","restored-terminal.log","cli-build.log","session.log","cli.log"):
             with self.subTest(missing=name):
                 changed=copy.deepcopy(original)
                 changed["checks"]=[c for c in changed["checks"] if Path(c["log"]).name!=name]
@@ -268,7 +289,7 @@ class ReleaseContracts(unittest.TestCase):
         resumed = LocalReleaseAPI(self.api.root)
         self.assertEqual(self.publish(resumed)["status"], "published")
         self.assertEqual(resumed.tag("v0.1.0"), self.plan["commit"])
-        self.assertEqual(len(resumed.find("v0.1.0")["assets"]), 8)
+        self.assertEqual(len(resumed.find("v0.1.0")["assets"]), 10)
         events = resumed.state["events"][:]
         self.assertEqual(self.publish(resumed)["status"], "already-published")
         self.assertEqual(resumed.state["events"], events)
