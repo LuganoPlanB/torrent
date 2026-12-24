@@ -112,7 +112,8 @@ else:
         interrupted=True,recovered=True,idempotent=True,READMECommand=command,
         publicReleaseURL=None,githubRun=None,network="fixture-only installer; isolated PTY namespace")
     (args.work_dir/"result.json").write_text(json.dumps(result,indent=2)+"\n")
-    print("PASS local release rehearsal: interrupted draft, rerun, 10 downloaded assets verified, README install, help, PTY and CLI transfer")
+    print(f"PASS local release rehearsal: interrupted draft, rerun, {result['assets']} downloaded assets verified, "
+          "README install, help, PTY and CLI transfer")
 
 
 if __name__ == "__main__":
