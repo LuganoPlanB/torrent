@@ -35,9 +35,11 @@ and prevents a moving branch from changing the compared commit range.
 
 The action's explicit minor prefixes are `feat, feature`; patch prefixes are
 `fix, bugfix, perf, refactor, test, tests`. A breaking header (`!`) or
-`BREAKING CHANGE` footer selects a major bump, including before v1. Both
-`noNewCommitBehavior` and `noVersionBumpBehavior` are `silent`; docs/chore-only
-changes do not release. `patchAll` is false. `current`, `next` and `bump` are
+`BREAKING CHANGE` footer selects a major bump, including before v1. When
+none of the commits selects a bump, `noVersionBumpBehavior: patch` gives
+documentation, chores and plain merge messages a patch release. A rerun
+at an already tagged commit stays idle. `noNewCommitBehavior` is `silent`
+and `patchAll` is false. `current`, `next` and `bump` are
 validated together against the prepared history. Missing/no-bump output stays
 ineligible, and malformed, mismatched or colliding output fails closed.
 
@@ -152,7 +154,7 @@ The version tests create disposable repositories and never tag this project.
 The real pinned action runs with a fixture token against a loopback-only fake
 GitHub API populated from those repositories. A preloaded network guard rejects
 nonfixture requests. The cases include fix, feature, both breaking-change forms,
-no bump, no new commits and paginated history. Other tests cover the initial
+patch fallback, no new commits and paginated history. Other tests cover the initial
 release, untrusted contexts, malformed outputs, divergent/shallow histories and
 a competing tag followed by a safe retry. API server shutdown and thread joins
 are checked. These are local contract tests, not hosted-run evidence.

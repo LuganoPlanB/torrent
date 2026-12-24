@@ -156,6 +156,7 @@ class VersionContracts(HistoryFixture):
         self.assertIn("cancel-in-progress: false", text)
         self.assertIn("fetch-depth: 0", text)
         self.assertIn("fetch-tags: true", text)
+        self.assertIn("noVersionBumpBehavior: patch", text)
         self.assertIn("branch: ${{ github.sha }}", text)
         self.assertNotIn("contents: write", text.split("  publish:\n", 1)[0])
         self.assertNotIn("pull_request_target:", text)
@@ -244,7 +245,7 @@ class RealActionContracts(HistoryFixture):
                 GITHUB_OUTPUT=str(output), GITHUB_ENV=str(self.root / "action-env"),
                 INPUT_TOKEN="fixture-token", INPUT_BRANCH=plan["commit"], INPUT_FROMTAG=plan["current"],
                 INPUT_SKIPINVALIDTAGS="false", INPUT_NONEWCOMMITBEHAVIOR="silent",
-                INPUT_NOVERSIONBUMPBEHAVIOR="silent", INPUT_MINORLIST="feat, feature",
+                INPUT_NOVERSIONBUMPBEHAVIOR="patch", INPUT_MINORLIST="feat, feature",
                 INPUT_PATCHLIST="fix, bugfix, perf, refactor, test, tests", INPUT_PATCHALL="false")
             result = subprocess.run(["node", "--require", str(PROJECT / "tests/fixtures/semver-network.cjs"),
                                      str(action)], env=env, capture_output=True, text=True, timeout=30)
@@ -278,12 +279,11 @@ class RealActionContracts(HistoryFixture):
     def test_real_breaking_footer(self):
         self.bump("fix: repair session\n\nBREAKING CHANGE: remove old setting", "v1.0.0")
 
-    def test_real_no_bump(self):
-        self.command("tag", "v0.1.0")
-        self.commit("docs: clarify usage")
-        result = self.derive(self.prepare())
-        self.assertEqual(result["reason"], "no-release")
-        self.assertFalse(result["eligible"])
+    def test_real_docs_patch_fallback(self):
+        self.bump("docs: clarify usage", "v0.1.1")
+
+    def test_real_merge_patch_fallback(self):
+        self.bump("Merge pull request #7 from example/update", "v0.1.1")
 
     def test_real_no_new_commits(self):
         self.command("tag", "v0.1.0")
