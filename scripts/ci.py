@@ -16,6 +16,7 @@ import tarfile
 from build import PROJECT, TARGET, SourceError, digest
 from provenance import inventory, save_inventory, verify_inventory, verify_terminal
 from artifacts import CLI, TOP_LEVEL, allowed, verify_export, write_manifest
+from terminal import copy_stripped
 
 
 def key(cc, cxx):
@@ -144,7 +145,7 @@ def changed_input(work, cache, logs, jobs, checks):
         (probe / "symbols.txt").write_text("\n".join(line for line in symbols.splitlines()
                                                      if "planb_cache_probe" in line) + "\n")
         variant = probe / "variant"
-        shutil.copy2(source / "src/rtorrent", variant)
+        copy_stripped(source / "src/rtorrent", variant, env, probe / "compile.log")
         spec = importlib.util.spec_from_file_location("check_terminal", PROJECT / "scripts/check-terminal.py")
         checker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(checker)
@@ -157,7 +158,9 @@ def changed_input(work, cache, logs, jobs, checks):
     finally:
         main.write_bytes(original)
         command(["make", f"-j{jobs}", "V=1", "LDFLAGS=" + flags], source, env, probe / "restore.log", checks)
-    if digest(source / "src/rtorrent") != build["binary_sha256"]:
+    restored = probe / "restored"
+    copy_stripped(source / "src/rtorrent", restored, env, probe / "restore.log")
+    if digest(restored) != build["binary_sha256"]:
         raise SourceError("restored pinned source did not reproduce the verified terminal binary")
     verify_terminal(work)
     report["restored_binary_sha256"] = build["binary_sha256"]
