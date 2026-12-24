@@ -60,8 +60,8 @@ the numeric ID emitted by its upload step. The GitHub API must confirm that
 ID, SHA-256 archive digest, expected name, run ID and head SHA; expired or
 unrelated artifacts fail. The downloaded export's complete internal manifest,
 binary/build/lock identities and successful warm checks are also verified.
-Warm evidence must contain all nine expected build, engine, terminal, offline,
-cache-restoration, changed-input and restored-terminal command records.
+Warm evidence must contain all twelve expected build, engine, terminal, offline,
+cache-restoration, changed-input, restored-terminal, CLI build and session/CLI command records.
 `checks.json` must equal the summary's records, every recorded log digest must
 match its exported bytes, and command identities/work directories must agree.
 Engine/client/runtime success markers and a nonempty successful offline test
@@ -75,10 +75,14 @@ actual SHA-256 to match the upload digest, and compare every extracted file
 against that ZIP. They do not rely on a downloader's digest warning.
 No executable is rebuilt, stripped or otherwise changed during packaging.
 
-The package contains eight release assets: `planb-torrent-linux-x86_64`, its
+The package contains ten release assets: `planb-torrent-linux-x86_64`, its
 canonical `.sha256` sidecar, `planb-torrent-vVERSION-source.tar`, the fixed-origin
 `install.sh`, `NOTICES.txt`, `BUILD.md`, `provenance.json` and
-`release-manifest.json`. The source tar contains the exact tested project source
+`release-manifest.json`, plus `planb-torrent-cli.pyz` and its `.sha256` sidecar.
+The CLI is a deterministic Python 3 zipapp; package checks compare its members
+with the tested project source archive. Local dirty rehearsals archive the
+current tracked and untracked source bytes; production still requires the exact
+clean Git archive. The source tar contains the exact tested project source
 archive, both complete upstream source archives, every selected dependency
 source (including test-only CppUnit), GCC/musl runtime sources and the selected
 SDK build recipe with its patches. Project source carries the build/install
@@ -119,7 +123,7 @@ must match. Uploaded assets stay in a draft. A rerun resumes only a draft with
 that exact identity; existing assets are downloaded and compared byte for byte.
 Wrong tags, different manifests, extra/duplicate assets and differing bytes are
 preserved and refused. An empty `starter` upload may be removed only from the
-matching draft. Missing expected assets are uploaded, then all eight downloads
+matching draft. Missing expected assets are uploaded, then all ten downloads
 are checked for digest, size and uploaded status. Only afterward is the tag
 created (or a matching tag retained), rechecked, and the draft published as
 latest. Matching complete published releases return without mutation. Incomplete
@@ -173,7 +177,7 @@ The first command requires every source archive in the selected directories;
 omit `--offline` only for authorized HTTPS acquisition of missing locked inputs.
 Rehearsal packages are marked and cannot enter the production publisher. The
 second command persists a local draft, injects an interrupted upload, resumes,
-checks a mutation-free retry, downloads the eight fixture assets, runs the exact
+checks a mutation-free retry, downloads the ten fixture assets, runs the exact
 README command after substituting its fixture destination, verifies the installed
 binary and launches help under fresh HOME. It reruns the minimal-root terminal
 PTY test using those installed bytes. Its curl fixture serves only local bytes;
