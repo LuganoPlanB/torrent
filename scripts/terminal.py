@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 
 from build import PROJECT, SourceError, acquire, digest, run, unpack, verified_archive
+from gui import build_gui, enable_gui
 from provenance import lock_identity, save_inventory, verify_engine, verify_locks
 
 
@@ -52,9 +53,12 @@ def build_terminal(args):
     shutil.copytree(work / "pristine/rtorrent", source)
     artifacts = terminal / "artifacts"
     artifacts.mkdir()
+    gui_archive = terminal / "desktop-build/librtorrent-gui.a"
+    enable_gui(source, gui_archive)
     run(["autoreconf", "-fiv"], source, env, logs / "rtorrent.log")
     run([str(source / "configure"), f"--host={target}", f"--prefix={prefix}",
          "--enable-static", "--disable-shared", "--disable-execinfo"], source, env, logs / "rtorrent.log")
+    build_gui(work, terminal, source, target, env, args.download_dir.resolve(), args.offline, args.jobs)
     link_flags = env["LDFLAGS"] + " -Wl,-Map=" + str(artifacts / "planb-torrent.map")
     run(["make", f"-j{args.jobs}", "V=1", "LDFLAGS=" + link_flags], source, env, logs / "rtorrent.log")
     binary = artifacts / f"planb-torrent-linux-{arch}"

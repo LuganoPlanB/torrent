@@ -1,7 +1,7 @@
 # Static engine recipe
 
 Run the same `scripts/build.py` recipe locally and from CI. It needs Linux
-x86_64, Python 3.12+, curl, GNU Make, Autoconf, Automake, Libtool, pkg-config
+x86_64, Python 3.12+, curl, GNU Make, Autoconf, Automake, Libtool, pkg-config, CMake 3.20+
 and a host capable of running the Dyne compiler (x86-64-v2). It needs no root,
 container, host package installation or writes under `/opt`. ccache is detected
 and used for C/C++ compilation when present; links bypass it.
@@ -48,7 +48,7 @@ The actual repository is **dyne/musl-action**. Its action display name is
 **setup-musl-toolchain**, and its metadata filename is **action.yaml**;
 `action.yml` is absent at the audited revision. Its immutable commit is
 `abc4ba007dfe8305b78ca772445db4418090e64f`. Supported target input names are
-`x86_64`, `arm_64`, `arm_hf`, `riscv_64`; this project builds only the first.
+`x86_64`, `arm_64`, `arm_hf`, `riscv_64`; this project builds all four.
 It is a setup action: a later step must invoke this recipe. The action accepts
 an exact release `version` and `sha256` and returns compiler paths; it requires
 Python 3.12+ on an x86_64 Linux host. The pinned action internally uses moving
@@ -220,6 +220,19 @@ digests and matching binary/build/lock identities before using the cache.
 The publication contract and closed production gates are described in [release.md](release.md).
 A local pass does not establish a hosted run; hosted run identifiers must
 be recorded separately when dispatch is authorized.
+
+## Graphical mode
+
+The same stripped executable accepts `--gui` as its first argument. The
+disposable rTorrent build tree receives a small entry-point hook. GUI mode
+uses the native rTorrent command map and scheduler in the same process, with
+ncurses disabled. Terminal mode follows the original entry point.
+
+The two desktop locks pin Dear ImGui, ImKit, Clay, SDL3 and the X11 client
+dependencies. The recipe compiles all of them with the same Dyne musl target
+compiler as rTorrent. SDL3 supplies software rendering over X11 or XWayland.
+The executable embeds the Inter font. CI checks the static ELF, then verifies
+a rendered window on an authenticated Xvfb display on each target.
 
 ## Linux targets
 

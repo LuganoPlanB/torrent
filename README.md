@@ -1,6 +1,6 @@
 # planb-torrent
 
-Build a fully static rTorrent terminal for Linux x86-64, ARM64, ARM hard-float
+Build a fully static rTorrent for Linux x86-64, ARM64, ARM hard-float
 and RISC-V 64. The [workflow](.github/workflows/static.yml) uses pinned Dyne
 musl toolchains. See [target names and checks](docs/static-build.md#linux-targets)
 and [release gates](docs/release.md).
@@ -17,6 +17,11 @@ Download the matching `rtorrent-x86_64`, `rtorrent-aarch64`,
 to check the machine type, then make the downloaded file executable with
 `chmod +x`. The repository keeps [install.sh](install.sh) for future installer
 work. See [release assembly](docs/release.md) for CI checks and publication.
+
+Run the executable with no arguments for the original terminal interface.
+Put `--gui` first to open the Dear ImGui interface. Both use the same rTorrent
+engine and configuration in the same process. The GUI uses an X11 or XWayland
+display and embeds its font. Both modes run directly as native code.
 
 For scripts, use the separate [shared-session CLI](docs/cli.md) with add, list,
 pause, resume and status commands and versioned JSON output. It requires Python
@@ -103,9 +108,9 @@ See [build/cache details](docs/static-build.md) for prerequisites and evidence.
 See the [release policy](docs/release.md) for the open redistribution questions
 and the scope of the owner’s authorization.
 
-## Optional desktop
+## Desktop development harness
 
-The separate Dear ImGui/ImKit/Clay desktop connects to the same private session
+The separate development harness connects to the same private session
 as the CLI. It supports add, pause, resume, live details, keyboard navigation
 and visible pending/errors. Start the CLI session owner separately, then launch
 the desktop with `--session /absolute/private/session`. See the

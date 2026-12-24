@@ -46,7 +46,7 @@ def allowed(name):
         return False
     rest = rest[1:]
     if len(rest) == 1:
-        return rest[0] in {"zlib.log", "libressl.log", "curl.log", "cppunit.log", "libtorrent.log", "ncurses.log", "rtorrent.log"}
+        return rest[0] in {"zlib.log", "libressl.log", "curl.log", "cppunit.log", "libtorrent.log", "ncurses.log", "rtorrent.log", "gui.log"}
     if not rest or not re.fullmatch(r"(?:engine|terminal)-check-[A-Za-z0-9_]+", rest[0]):
         return False
     if len(rest) == 2:

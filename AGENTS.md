@@ -1,8 +1,8 @@
 # Working on planb-torrent
 
 This repository builds and distributes a pinned rTorrent for [four Linux targets](docs/static-build.md#linux-targets).
-The same static executable runs interactively or as the engine for two
-optional clients. Start with the [README](README.md) for user commands,
+The same static executable provides the terminal and Dear ImGui interfaces.
+The repository also keeps the optional shared-session development tools. Start with the [README](README.md) for user commands,
 [PRODUCT.md](PRODUCT.md) for users and scope, and [DESIGN.md](DESIGN.md)
 for desktop interaction and visual decisions.
 
@@ -46,7 +46,8 @@ Desktop → C++ worker → Python bridge ┴→ SessionClient → JSON-RPC over 
 - `scripts/cli.py` owns the [JSON and exit-code contract](docs/cli.md).
   Keep success data on stdout and errors on stderr. `scripts/client.py`
   packages the Python 3.11+ zipapp.
-- The [desktop](docs/desktop.md) is a separate CMake build with its own
+- The released GUI runs in-process via `desktop/combined.cpp`. The
+  [desktop development harness](docs/desktop.md) is a separate CMake build with its own
   dependency lock. `desktop/main.cpp` drives frames and dispatch,
   `workspace.cpp` handles UI state and layout, and `session_client.cpp`
   runs `session_bridge.py` off the render thread. When changing snapshots,

@@ -14,7 +14,9 @@
     "binding": {
       "dependencies.lock.json": "40c4530e90215087551d8d9dcadd3f62807c51308f0538f6040eecf2d1a90542",
       "sources.lock.json": "157432ebd12a6137da158337a398e7254102df24a38b133a8b480ef0e17f8f69",
-      "release-sources.lock.json": "672fc737863c8d12a78f42864a822bda1a8bdeec17d9aa789bd7cbc32821e2ee"
+      "release-sources.lock.json": "672fc737863c8d12a78f42864a822bda1a8bdeec17d9aa789bd7cbc32821e2ee",
+      "desktop/dependencies.lock.json": "33d05f754938d175fe967e0b9734dd052afd31d3028da62ab1bdad290c6e053b",
+      "desktop/graphics.lock.json": "70711280579b412ac09fa1a2237e5509f2d54873937436d3dd9072447e9de1bb"
     }
   }
 }

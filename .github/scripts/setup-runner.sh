@@ -9,5 +9,5 @@ fi
 sudo apt-get update
 sudo apt-get install --no-install-recommends -y \
     build-essential autoconf automake libtool pkg-config ccache bubblewrap \
-    ncurses-bin binutils curl ca-certificates git python3
+    ncurses-bin binutils curl ca-certificates git python3 cmake xvfb x11-apps
 python3 scripts/runner-preflight.py
