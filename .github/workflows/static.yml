@@ -171,7 +171,7 @@ jobs:
           patchList: fix, bugfix, perf, refactor, test, tests
           patchAll: 'false'
           noNewCommitBehavior: silent
-          noVersionBumpBehavior: silent
+          noVersionBumpBehavior: patch
           skipInvalidTags: 'false'
       - name: Validate version and record a read-only release plan
         id: version
