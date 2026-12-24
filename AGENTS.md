@@ -1,6 +1,6 @@
 # Working on planb-torrent
 
-This repository builds and distributes a pinned rTorrent for Linux x86_64.
+This repository builds and distributes a pinned rTorrent for [four Linux targets](docs/static-build.md#linux-targets).
 The same static executable runs interactively or as the engine for two
 optional clients. Start with the [README](README.md) for user commands,
 [PRODUCT.md](PRODUCT.md) for users and scope, and [DESIGN.md](DESIGN.md)
@@ -63,7 +63,7 @@ checksum sidecars aligned with the
 the terminal under `$PREFIX/bin`.
 
 Check `release-config.json` and `redistribution-review.json` before release
-work. The destination is currently unbound and redistribution review is open.
+work. The destination is `LuganoPlanB/torrent` on `main`. Redistribution review is open.
 Use the [local release rehearsal](docs/release.md#local-checks) to test
 interrupted uploads and fresh installation. Public pushes, tags and releases
 require explicit authorization for the actual destination.

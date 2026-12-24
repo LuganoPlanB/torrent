@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from urllib.error import HTTPError
 
@@ -147,6 +148,69 @@ class ReleaseContracts(unittest.TestCase):
         self.assertEqual(len(provenance["notices"]), 4)
         self.assertEqual(len(manifest["assets"]), 9)
         self.assertIn("PROJECT_REPOSITORY='fixture/planb'", (self.output / "install.sh").read_text())
+
+    def cross_fixture(self):
+        directory = self.root / "matrix"
+        pins = json.loads((PROJECT / "dependencies.lock.json").read_text())["cross_sdks"]
+        lock = self.project / "dependencies.lock.json"
+        self.json(lock, dict(json.loads(lock.read_text()), cross_sdks=pins))
+        shutil.copyfile(lock, self.export / lock.name)
+        build = self.export / "build.json"
+        self.json(build, dict(json.loads(build.read_text()), dependencies_lock_sha256=digest(lock)))
+        artifacts.write_manifest(self.export)
+        for arch, (driver, _, _) in release.cross.TARGETS.items():
+            folder = directory / ("cross-" + arch)
+            folder.mkdir(parents=True)
+            binary = folder / release.cross.binary_name(arch)
+            binary.write_bytes(arch.encode())
+            self.json(folder / "receipt.json", dict(arch=arch, commit=self.plan["commit"],
+                      sdk=pins[arch], binary_sha256=digest(binary), smoke=driver,
+                      dependencies_lock_sha256=digest(lock),
+                      sources_lock_sha256=digest(self.project / "sources.lock.json")))
+        return directory
+
+    @patch("cross.inspect")
+    def test_matrix_packages_every_tested_binary_and_sidecar(self, inspect):
+        directory = self.cross_fixture()
+        manifest = self.package(cross_dir=directory)
+        self.assertEqual(len(manifest["assets"]), 15)
+        for arch in release.cross.TARGETS:
+            name = release.cross.binary_name(arch)
+            self.assertEqual((self.output / name).read_bytes(), arch.encode())
+            self.assertEqual((self.output / (name + ".sha256")).read_text(),
+                             digest(self.output / name) + "  " + name + "\n")
+        self.assertEqual(inspect.call_count, 6)
+        self.assertEqual(self.publish()["status"], "published")
+
+    @patch("cross.inspect")
+    def test_cross_receipts_reject_stale_commit_or_modified_bytes(self, _inspect):
+        directory = self.cross_fixture()
+        folder = directory / "cross-arm_64"
+        path = folder / "receipt.json"
+        saved = json.loads(path.read_text())
+        for field in ("commit", "binary_sha256", "sdk", "smoke", "arch", "sources_lock_sha256"):
+            self.json(path, dict(saved, **{field: "stale"}))
+            with self.subTest(field=field), self.assertRaisesRegex(release.ReleaseError, "evidence mismatch"):
+                self.package(cross_dir=directory)
+            self.assertFalse(self.output.exists())
+        self.json(path, saved)
+        (folder / release.cross.binary_name("arm_64")).write_bytes(b"other")
+        with self.assertRaisesRegex(release.ReleaseError, "evidence mismatch"):
+            self.package(cross_dir=directory)
+
+    def test_missing_matrix_leg_refuses_release(self):
+        directory = self.cross_fixture()
+        shutil.rmtree(directory / "cross-arm_hf")
+        with self.assertRaisesRegex(release.ReleaseError, "cross-target set"):
+            self.package(cross_dir=directory)
+
+    def test_wrong_elf_and_soft_float_arm_rejected(self):
+        binary = self.root / "wrong-elf"
+        binary.write_bytes(b"\x7fELF\x01\x01" + bytes(12) + b"\x28\x00" + bytes(44))
+        with self.assertRaisesRegex(SourceError, "hard-float ABI"):
+            release.cross.inspect(binary, "arm_hf")
+        with self.assertRaisesRegex(SourceError, "wrong ELF"):
+            release.cross.inspect(binary, "arm_64")
 
     def test_missing_source_stops_before_output(self):
         (self.downloads / "runtime.tar.gz").unlink()

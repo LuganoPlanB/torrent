@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shutil
 
-from build import PROJECT, TARGET, SourceError, acquire, digest, run, unpack, verified_archive
+from build import PROJECT, SourceError, acquire, digest, run, unpack, verified_archive
 from provenance import lock_identity, save_inventory, verify_engine, verify_locks
 
 
@@ -14,6 +14,8 @@ def build_terminal(args):
     work = args.work_dir.resolve()
     selected_locks = lock_identity()
     engine_hash = verify_engine(work)
+    arch = json.loads((work / "inputs.json").read_text()).get("arch", "x86_64")
+    target = json.loads((work / "audit.json").read_text())["machine"]
     env = json.loads((work / "environment.json").read_text())
     prefix = work / "stage"
     acquire(PROJECT / "sources.lock.json", work / "pristine", args.download_dir.resolve())
@@ -29,7 +31,7 @@ def build_terminal(args):
     item, = lock["terminal_sources"]
     archive = verified_archive(item, args.download_dir.resolve(), args.offline, archives)
     ncurses = unpack(archive, terminal / "ncurses")
-    flags = [f"--host={TARGET}", f"--prefix={prefix}", "--without-shared", "--with-normal",
+    flags = [f"--host={target}", f"--prefix={prefix}", "--without-shared", "--with-normal",
              "--without-debug", "--without-ada", "--without-cxx-binding", "--enable-widec",
              "--enable-pc-files", f"--with-pkg-config-libdir={prefix}/lib/pkgconfig",
              "--with-termlib", "--enable-overwrite", "--without-progs", "--without-tests",
@@ -46,11 +48,11 @@ def build_terminal(args):
     artifacts = terminal / "artifacts"
     artifacts.mkdir()
     run(["autoreconf", "-fiv"], source, env, logs / "rtorrent.log")
-    run([str(source / "configure"), f"--host={TARGET}", f"--prefix={prefix}",
+    run([str(source / "configure"), f"--host={target}", f"--prefix={prefix}",
          "--enable-static", "--disable-shared", "--disable-execinfo"], source, env, logs / "rtorrent.log")
     link_flags = env["LDFLAGS"] + " -Wl,-Map=" + str(artifacts / "planb-torrent.map")
     run(["make", f"-j{args.jobs}", "V=1", "LDFLAGS=" + link_flags], source, env, logs / "rtorrent.log")
-    binary = artifacts / "planb-torrent-linux-x86_64"
+    binary = artifacts / f"planb-torrent-linux-{arch}"
     shutil.copy2(source / "src/rtorrent", binary)
     if digest(prefix / "lib/libtorrent.a") != engine_hash:
         raise SourceError("terminal build changed the verified engine archive")
@@ -70,7 +72,7 @@ def build_terminal(args):
         "ncurses_archive": item, "link_flags": link_flags,
         "ncurses_cflags": ncurses_env["CFLAGS"],
         "compiler_version": run([env["CXX"], "--version"], source, env),
-        "linker_version": run([str(Path(env["AR"]).with_name(f"{TARGET}-ld")), "--version"], source, env),
+        "linker_version": run([str(Path(env["AR"]).with_name(f"{target}-ld")), "--version"], source, env),
         "ncurses_flags": run([env["PKG_CONFIG"], "--libs", "ncursesw"], source, env),
         "features": "ncursesw; built-in scripting; Lua/XMLRPC/systemd omitted; execinfo disabled",
     }, indent=2) + "\n")

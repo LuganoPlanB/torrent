@@ -1,12 +1,11 @@
 # Installer release contract
 
-`install.sh` selects and verifies the Linux x86_64 release download, then installs
+`install.sh` selects and verifies the matching Linux release download, then installs
 it as `$PREFIX/bin/planb-torrent`. `PREFIX` defaults to `$HOME/.local`. An override
 must be a nonempty absolute path; spaces are supported. No root access is needed
 when the selected prefix is writable by the current user.
 
-The production destination has not been confirmed. The checked-in installer is
-therefore unbound and fails before network access. Release packaging must replace
+The checked-in installer is an unbound template and fails before network access. Release packaging must replace
 the literal `PROJECT_REPOSITORY=''` with the confirmed GitHub `owner/repository`
 and validate the resulting installer. There is no runtime origin override.
 Offline tests bind copies to a fixture repository and replace curl with a local
@@ -54,8 +53,8 @@ may leave a staging file for inspection.
 The optional argument is a stable SemVer tag, `vMAJOR.MINOR.PATCH`, with no leading
 zeroes or suffixes. Without it, one HTTPS HEAD request follows GitHub's latest
 release redirect to a tag in the bound repository. Both subsequent asset requests
-use that tag even if latest changes. The only supported target is Linux x86_64
-(`uname -m` values `x86_64` and `amd64`). The installer needs POSIX sh, curl with
+use that tag even if latest changes. See the [Linux target table](static-build.md#linux-targets) for the
+`uname -m` mapping. The installer needs POSIX sh, curl with
 HTTPS support, sha256sum, awk, wc, cmp, mktemp and normal POSIX filesystem
 utilities. Curl must report a stable release version of at least 8.4.0; older,
 unrecognized and development versions fail before network access. Curl 8.4.0
@@ -68,7 +67,7 @@ Downloads require HTTPS throughout redirects, have bounded
 redirect counts and connection/total timeouts, and are limited to 128 MiB for
 the binary and 256 bytes for the checksum sidecar.
 
-L4 must publish these names together for each selected version:
+Each target ships a binary and matching sidecar. For example, x86-64 uses
 
 ```text
 planb-torrent-linux-x86_64
