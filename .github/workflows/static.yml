@@ -25,7 +25,7 @@ jobs:
       - name: Install build tools and QEMU user emulators
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends autoconf automake libtool pkg-config ccache qemu-user
+          sudo apt-get install -y --no-install-recommends autoconf automake libtool pkg-config ccache qemu-user build-essential cmake xvfb x11-apps
       - name: Read target SDK pin
         id: pin
         run: |
@@ -54,6 +54,16 @@ jobs:
         run: >-
           python3 scripts/cross.py --arch "$ARCH" --work-dir "$RUNNER_TEMP/cross"
           --output "$RUNNER_TEMP/tested"
+      - name: Render the graphical interface under QEMU
+        run: |
+          case "$ARCH" in
+            arm_64) emulator=qemu-aarch64 ;;
+            arm_hf) emulator=qemu-arm ;;
+            riscv_64) emulator=qemu-riscv64 ;;
+            *) exit 1 ;;
+          esac
+          python3 scripts/check-gui.py --emulator "$emulator" \
+            --binary "$RUNNER_TEMP/tested/planb-torrent-linux-$ARCH"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: cross-${{ matrix.arch }}
@@ -238,6 +248,10 @@ jobs:
           python3 scripts/ci.py warm --work-dir "$RUNNER_TEMP/warm"
           --download-dir "$RUNNER_TEMP/downloads" --cache-dir "$RUNNER_TEMP/compiler-cache"
           --bundle-dir "$RUNNER_TEMP/cold-artifacts" --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
+      - name: Render the native graphical interface
+        run: >-
+          python3 scripts/check-gui.py
+          --binary "$RUNNER_TEMP/warm/export/planb-torrent-linux-x86_64"
       - name: Show native check diagnostics
         if: failure()
         run: |

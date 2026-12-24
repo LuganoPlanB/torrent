@@ -89,7 +89,7 @@ installer lives in the repository root.
 
 The CI source tar contains the exact tested project source
 archive, both complete upstream source archives, every selected dependency
-source (including test-only CppUnit), GCC runtime sources and the selected
+source (including test-only CppUnit), the GUI sources, GCC runtime sources and the selected
 SDK build recipe with its patches. Project source carries the build/install
 scripts, locks and explicit test patches. No SDK binary archive or unrelated
 SDK libraries are redistributed. Source archives preserve all per-file notices;
@@ -106,7 +106,7 @@ The lock retains GCC 16.2.0 sources and the Dyne SDK build recipe at
 `e8a2d316dd0ebcf1da8582f064094d1da30a8610` for toolchain provenance.
 
 The owner authorized binary publication on `LuganoPlanB/torrent` main for
-the three lock digests in [redistribution-review.json](../redistribution-review.json).
+the source lock digests in [redistribution-review.json](../redistribution-review.json).
 Changing a lock requires renewed authorization or a completed review bound
 to the new inputs. The open review covers LibreSSL compatibility, runtime
 provenance and the udns relinking route. Its status and the separate owner

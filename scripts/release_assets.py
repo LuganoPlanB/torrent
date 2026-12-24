@@ -21,6 +21,7 @@ from artifacts import BINARY, CLI, verify_export
 from client import verify_source as verify_cli_source
 from build import PROJECT, SourceError, digest, verified_archive
 from release_version import TAG, SHA, history, trusted
+from gui import source_inputs
 
 
 class ReleaseError(ValueError):
@@ -32,8 +33,10 @@ def canonical(value):
 
 
 def binding(project):
-    return {name: digest(project / name) for name in
-            ("dependencies.lock.json", "sources.lock.json", "release-sources.lock.json")}
+    names = ["dependencies.lock.json", "sources.lock.json", "release-sources.lock.json"]
+    if (project / "desktop/graphics.lock.json").exists():
+        names.extend(["desktop/dependencies.lock.json", "desktop/graphics.lock.json"])
+    return {name: digest(project / name) for name in names}
 
 
 def review_current(project):
@@ -448,6 +451,8 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
                          url="https://codeload.github.com/rakshasa/" + item["name"] + "/tar.gz/" + item["revision"],
                          sha256=item["archive_sha256"]), downloads) for item in upstream["sources"]]
         inputs += [(item, runtime_downloads) for item in runtime["sources"]]
+        if (project / "desktop/graphics.lock.json").exists():
+            inputs += [(item, downloads) for item in source_inputs(project)]
         project_archive = stage / "project-source.tar"
         if (exported / "project-source.tar").is_file():
             shutil.copyfile(exported / "project-source.tar", project_archive)

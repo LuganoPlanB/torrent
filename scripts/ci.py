@@ -24,7 +24,11 @@ def key(cc, cxx):
     data = {"target": TARGET, "sdk": lock["sdk"]["sha256"],
             "compiler": digest(cc), "cxx": digest(cxx),
             "compiler_sysroot": hashlib.sha256(json.dumps(inventory(cc.parent.parent), sort_keys=True).encode()).hexdigest(),
-            "recipes": {name: digest(PROJECT / "scripts" / name) for name in ("build.py", "terminal.py")},
+            "recipes": {name: digest(PROJECT / name) for name in (
+                "scripts/build.py", "scripts/terminal.py", "scripts/gui.py",
+                "desktop/CMakeLists.txt", "desktop/dependencies.lock.json", "desktop/graphics.lock.json",
+                "desktop/combined.cpp", "desktop/combined.h", "desktop/workspace.cpp",
+                "desktop/workspace.h", "desktop/clay.c")},
             "dependency_lock": digest(PROJECT / "dependencies.lock.json"),
             "ccache": subprocess.check_output(["ccache", "--version"], text=True).splitlines()[0]}
     return "x86_64-" + hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest(), data

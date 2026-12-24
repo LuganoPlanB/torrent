@@ -1,6 +1,11 @@
 # Desktop workspace
 
-The optional desktop is a separate C++20 SDL2/OpenGL application using one
+Released executables open this workspace with `rtorrent --gui`. The
+[static build recipe](static-build.md#graphical-mode) describes the in-process
+integration and its X11 renderer. The separate SDL2/OpenGL development
+harness below exercises the workspace and legacy shared session protocol.
+
+The development harness is a separate C++20 SDL2/OpenGL application using one
 Dear ImGui core, ImKit 4.1 components and a Clay pane layout. It does not enter
 the musl recipe, terminal installer or static release assets.
 

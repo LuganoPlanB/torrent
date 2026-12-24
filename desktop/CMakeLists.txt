@@ -13,9 +13,6 @@ foreach(dep imgui imkit clay)
     message(FATAL_ERROR "Missing ${dep}; run scripts/desktop.py acquire first")
   endif()
 endforeach()
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-find_package(OpenGL REQUIRED)
 add_library(host_imgui STATIC
   ${DESKTOP_DEPS}/imgui/imgui.cpp ${DESKTOP_DEPS}/imgui/imgui_draw.cpp
   ${DESKTOP_DEPS}/imgui/imgui_widgets.cpp ${DESKTOP_DEPS}/imgui/imgui_tables.cpp)
@@ -26,11 +23,32 @@ set(IMKIT_BUILD_DESIGN_GALLERY OFF CACHE BOOL "" FORCE)
 set(IMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${DESKTOP_DEPS}/imkit imkit EXCLUDE_FROM_ALL)
 find_package(Threads REQUIRED)
-add_library(workspace STATIC workspace.cpp session_client.cpp clay.c)
+add_library(workspace STATIC workspace.cpp clay.c)
 target_include_directories(workspace PUBLIC . ${DESKTOP_DEPS}/clay)
 target_link_libraries(workspace PUBLIC imkit::imkit Threads::Threads)
 # Clay's public C/C++ layout macros intentionally zero unspecified aggregate fields.
 target_compile_options(workspace PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
+if(STATIC_GRAPHICS)
+  # Generate this source-local header from the already verified font archive.
+  set(font "${DESKTOP_DEPS}/imkit/assets/fonts/Inter-Regular.ttf")
+  file(READ "${font}" font_hex HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," font_bytes "${font_hex}")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/embedded_font.h"
+    "inline unsigned char embedded_font[] = {${font_bytes}};\n")
+  add_library(combined STATIC combined.cpp
+    ${DESKTOP_DEPS}/imgui/backends/imgui_impl_sdl3.cpp
+    ${DESKTOP_DEPS}/imgui/backends/imgui_impl_sdlrenderer3.cpp)
+  target_include_directories(combined PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}" "${STATIC_GRAPHICS}/include"
+    "${RTORRENT_SOURCE}" "${RTORRENT_SOURCE}/src" "${RTORRENT_STAGE}/include")
+  target_link_libraries(combined PRIVATE workspace)
+  return()
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+find_package(OpenGL REQUIRED)
+target_sources(workspace PRIVATE session_client.cpp)
 add_executable(planb-torrent-desktop main.cpp
   ${DESKTOP_DEPS}/imgui/backends/imgui_impl_sdl2.cpp
   ${DESKTOP_DEPS}/imgui/backends/imgui_impl_opengl3.cpp)
