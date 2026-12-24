@@ -249,6 +249,32 @@ jobs:
           if-no-files-found: error
           include-hidden-files: false
           retention-days: 7
+  rehearsal:
+    if: github.event_name == 'pull_request'
+    needs: [warm, cross]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.warm.outputs.artifact_id }}
+          path: ${{ runner.temp }}/verified
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: cross-*
+          path: ${{ runner.temp }}/cross-artifacts
+      - name: Assemble and verify all four targets without publishing
+        run: |
+          cd "$RUNNER_TEMP"
+          printf '{"version":"v0.1.0","repository":"%s","commit":"%s"}\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" > fixture.json
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/release_assets.py package --rehearsal \
+            --plan "$RUNNER_TEMP/fixture.json" --export-dir "$RUNNER_TEMP/verified" \
+            --cross-dir "$RUNNER_TEMP/cross-artifacts" --download-dir "$RUNNER_TEMP/sources" \
+            --runtime-dir "$RUNNER_TEMP/runtime-sources" --output "$RUNNER_TEMP/package"
   package:
     needs: [version, warm]
     if: needs.version.outputs.eligible == 'true'
