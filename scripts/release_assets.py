@@ -191,7 +191,7 @@ def artifact_identity(api, artifact_id, expected_digest, plan, env, expected_nam
     return dict(id=int(artifact_id), digest=item["digest"], name=item["name"], run_id=run["id"], head_sha=run["head_sha"])
 
 
-def verify_downloaded_artifact(api, artifact_id, expected_digest, downloaded):
+def verify_downloaded_artifact(api, artifact_id, expected_digest, downloaded, *, release_package=False):
     """Check the actual ZIP digest, then bind every downloaded file to that ZIP."""
     with tempfile.TemporaryDirectory(prefix="artifact-verify-", dir=downloaded.parent) as temp:
         archive = Path(temp) / "artifact.zip"
@@ -199,6 +199,8 @@ def verify_downloaded_artifact(api, artifact_id, expected_digest, downloaded):
         if digest(archive) != expected_digest:
             raise ReleaseError("downloaded CI artifact archive digest differs")
         names = set()
+        # A release can contain four 128 MiB binaries plus the source tar.
+        limit = (768 if release_package else 512) * 1024 * 1024
         expanded = 0
         with zipfile.ZipFile(archive) as bundle:
             for entry in bundle.infolist():
@@ -211,7 +213,7 @@ def verify_downloaded_artifact(api, artifact_id, expected_digest, downloaded):
                     raise ReleaseError("duplicate CI artifact archive entry")
                 names.add(entry.filename)
                 expanded += entry.file_size
-                if len(names) > 10000 or expanded > 512 * 1024 * 1024:
+                if len(names) > 10000 or expanded > limit:
                     raise ReleaseError("CI artifact archive exceeds validation bound")
                 target = downloaded / entry.filename
                 with bundle.open(entry) as stream:
@@ -665,7 +667,7 @@ def main():
                              args.output, identity, args.rehearsal, args.offline, args.cross_dir)
         else:
             artifact_identity(api, args.artifact_id, args.artifact_digest, plan, os.environ)
-            verify_downloaded_artifact(api, args.artifact_id, args.artifact_digest, args.package)
+            verify_downloaded_artifact(api, args.artifact_id, args.artifact_digest, args.package, release_package=True)
             provenance = json.loads((args.package / "provenance.json").read_text())
             original = provenance["ci_artifact"]
             artifact_identity(api, original["id"], original["digest"].removeprefix("sha256:"),
