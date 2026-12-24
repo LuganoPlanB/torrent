@@ -16,11 +16,25 @@ staging, atomic installation under `$PREFIX/bin`, PATH guidance and the shell
 download command. The installer remains unbound until the actual release
 destination is confirmed; no public installation URL exists yet.
 
+After the destination and publication are confirmed, replace `CONFIRMED_OWNER`
+and `CONFIRMED_REPOSITORY` below with that GitHub destination. This command
+downloads its release-bound installer and installs under `$HOME/.local/bin`:
+
+<!-- release-install-command -->
+```sh
+( umask 077 && installer_dir=$(mktemp -d) && trap 'rm -rf "$installer_dir"' 0 && status=$(curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 120 --max-filesize 262144 --output "$installer_dir/install.sh" --write-out '%{http_code}' 'https://github.com/CONFIRMED_OWNER/CONFIRMED_REPOSITORY/releases/latest/download/install.sh') && [ "$status" = 200 ] && sh "$installer_dir/install.sh" )
+```
+
+Set `PREFIX` to a writable absolute directory to override the install prefix.
+Add its `bin` directory to PATH in your own shell. See [release assembly and
+recovery](docs/release.md) for source contents, publication gates and the local
+interrupted-upload rehearsal. The placeholder URL is not a published release.
+
 ## Verify and acquire sources
 
 Prerequisites: Linux, Python 3.11 or newer, and curl with HTTPS support for online
 acquisition. Fast tests need Python 3.11+, Bash, a POSIX shell, pkg-config, make,
-gcc, sha256sum (from coreutils) and GNU strings (from binutils). No sibling repository, Git checkout, root
+gcc, Git, sha256sum (from coreutils) and GNU strings (from binutils). No sibling repository, root
 access or Python package installation is required.
 
 From this project directory, select an absolute destination outside the project:
@@ -88,7 +102,8 @@ from the pinned action or a matching SDK extraction:
 ./check --full --work-dir /absolute/workspace/full-suite --download-dir /absolute/workspace/downloads --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
 ```
 
-This gate validates workflow syntax, builds clean cold/warm object trees, restores
+This gate also needs Node 24 for the pinned real-action fixtures. It validates
+workflow syntax and version planning, builds clean cold/warm object trees, restores
 real ccache contents, runs both upstream suites and isolated terminal checks,
 and recompiles/tests a changed-input variant before restoring the pinned source.
 See [build/cache details](docs/static-build.md) for prerequisites and evidence.

@@ -1,0 +1,10 @@
+{
+  "approved": false,
+  "review": null,
+  "binding": null,
+  "unresolved": [
+    "Record applicable grants and resolve GPLv2 compatibility with the selected LibreSSL legacy OpenSSL-family notices.",
+    "Verify the SDK's musl/libstdc++/libgcc runtime provenance against its recipe, source packages, patches and runtime exceptions.",
+    "Record the LGPL udns source/relinking route and the complete notice inventory before redistribution."
+  ]
+}

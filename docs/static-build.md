@@ -206,11 +206,13 @@ PRs carry a checksum-bound cache bundle through artifacts scoped to the current
 run; it never enters the trusted shared cache. Warm jobs verify key, archive
 digest and object inventory before using either restoration path. Both jobs
 export verified executables, sidecars, build records, link maps, statistics and
-check logs. The workflow has read-only repository permissions.
+check logs. Build and packaging jobs have read-only repository permissions;
+only the separately gated publication job has repository write permission.
 Exports use a visible path allowlist: variant runtime roots, hidden
 configuration and redundant variant/control binaries are omitted before
 manifest generation. The default hidden-file upload exclusion therefore cannot
 drop manifest members. Download verification requires the complete file set,
 digests and matching binary/build/lock identities before using the cache.
-The workflow has no publication step. A local pass does not establish a hosted run; hosted run identifiers must
+The publication contract and closed production gates are described in [release.md](release.md).
+A local pass does not establish a hosted run; hosted run identifiers must
 be recorded separately when dispatch is authorized.

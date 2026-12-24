@@ -6,7 +6,7 @@ permissions:
   contents: read
 concurrency:
   group: static-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   cold:
     runs-on: ubuntu-24.04
@@ -55,9 +55,61 @@ jobs:
           if-no-files-found: error
           include-hidden-files: false
           retention-days: 7
+  version:
+    needs: warm
+    if: github.event_name == 'push' && !github.event.repository.fork && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      eligible: ${{ steps.version.outputs.eligible }}
+      plan_id: ${{ steps.plan.outputs.artifact-id }}
+      plan_digest: ${{ steps.plan.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Check release destination and complete tag history
+        id: prepare
+        run: python3 scripts/release_version.py prepare --plan "$RUNNER_TEMP/version.json"
+      - name: Derive version from the immutable tested commit
+        id: semver
+        if: steps.prepare.outputs.needs_bump == 'true'
+        uses: ietf-tools/semver-action@46feaa27e7375da0e3d602721e9fb9573598b880
+        with:
+          token: ${{ github.token }}
+          branch: ${{ github.sha }}
+          fromTag: ${{ steps.prepare.outputs.current }}
+          majorList: ''
+          minorList: feat, feature
+          patchList: fix, bugfix, perf, refactor, test, tests
+          patchAll: 'false'
+          noNewCommitBehavior: silent
+          noVersionBumpBehavior: silent
+          skipInvalidTags: 'false'
+      - name: Validate version and record a read-only release plan
+        id: version
+        env:
+          ACTION_CURRENT: ${{ steps.semver.outputs.current }}
+          ACTION_NEXT: ${{ steps.semver.outputs.next }}
+          ACTION_BUMP: ${{ steps.semver.outputs.bump }}
+        run: python3 scripts/release_version.py finalize --plan "$RUNNER_TEMP/version.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: plan
+        with:
+          name: release-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/version.json
+          if-no-files-found: error
+          retention-days: 7
   warm:
     needs: cold
     runs-on: ubuntu-24.04
+    outputs:
+      artifact_id: ${{ steps.verified.outputs.artifact-id }}
+      artifact_digest: ${{ steps.verified.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -97,9 +149,93 @@ jobs:
           --download-dir "$RUNNER_TEMP/downloads" --cache-dir "$RUNNER_TEMP/compiler-cache"
           --bundle-dir "$RUNNER_TEMP/cold-artifacts" --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: verified
         with:
           name: verified-linux-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/warm/export
           if-no-files-found: error
           include-hidden-files: false
           retention-days: 7
+  package:
+    needs: [version, warm]
+    if: needs.version.outputs.eligible == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact_id: ${{ steps.package.outputs.artifact-id }}
+      artifact_digest: ${{ steps.package.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.version.outputs.plan_id }}
+          path: ${{ runner.temp }}/release-plan
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.warm.outputs.artifact_id }}
+          path: ${{ runner.temp }}/verified
+          merge-multiple: true
+      - name: Bind exact tested artifact, sources, notices and installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.warm.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.warm.outputs.artifact_digest }}
+          PLAN_ID: ${{ needs.version.outputs.plan_id }}
+          PLAN_DIGEST: ${{ needs.version.outputs.plan_digest }}
+        run: >-
+          python3 scripts/release_assets.py package --export-dir "$RUNNER_TEMP/verified"
+          --plan "$RUNNER_TEMP/release-plan/version.json" --download-dir "$RUNNER_TEMP/sources"
+          --runtime-dir "$RUNNER_TEMP/runtime-sources" --output "$RUNNER_TEMP/release-package"
+          --artifact-id "$ARTIFACT_ID" --artifact-digest "$ARTIFACT_DIGEST"
+          --plan-artifact-id "$PLAN_ID" --plan-artifact-digest "$PLAN_DIGEST"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: package
+        with:
+          name: release-package-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-package
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: [version, package]
+    if: needs.version.outputs.eligible == 'true' && github.event_name == 'push' && !github.event.repository.fork && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.version.outputs.plan_id }}
+          path: ${{ runner.temp }}/release-plan
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
+          path: ${{ runner.temp }}/release-package
+          merge-multiple: true
+      - name: Resume matching draft, verify downloads, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.package.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.package.outputs.artifact_digest }}
+          PLAN_ID: ${{ needs.version.outputs.plan_id }}
+          PLAN_DIGEST: ${{ needs.version.outputs.plan_digest }}
+        run: >-
+          python3 scripts/release_assets.py publish --package "$RUNNER_TEMP/release-package"
+          --plan "$RUNNER_TEMP/release-plan/version.json"
+          --artifact-id "$ARTIFACT_ID" --artifact-digest "$ARTIFACT_DIGEST"
+          --plan-artifact-id "$PLAN_ID" --plan-artifact-digest "$PLAN_DIGEST"
