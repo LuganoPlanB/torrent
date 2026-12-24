@@ -44,7 +44,11 @@ class ReleaseContracts(unittest.TestCase):
             sources.append(dict(name=component, revision="1"*40, archive_sha256=item["sha256"]))
         self.json(self.project / "sources.lock.json", dict(sources=sources))
         self.json(self.project / "dependencies.lock.json", dict(sources=[self.archive("dependency.tar.gz")], terminal_sources=[]))
-        self.json(self.project / "release-sources.lock.json", dict(sources=[self.archive("runtime.tar.gz")]))
+        notice = self.project / "notices/musl-COPYRIGHT"
+        notice.parent.mkdir()
+        shutil.copyfile(PROJECT / "notices/musl-COPYRIGHT", notice)
+        self.json(self.project / "release-sources.lock.json",
+                  dict(sources=[self.archive("runtime.tar.gz")], musl_notice_sha256=digest(notice)))
         self.json(self.project / "release-config.json", dict(repository="fixture/planb", default_branch="main", publication_enabled=False))
         self.json(self.project / "redistribution-review.json", dict(approved=False, review=None, binding=None))
         self.export = self.root / "export"
@@ -145,9 +149,26 @@ class ReleaseContracts(unittest.TestCase):
         provenance = json.loads((self.output / "provenance.json").read_text())
         self.assertTrue(provenance["rehearsal"])
         self.assertEqual(len(provenance["source_archives"]), 4)
-        self.assertEqual(len(provenance["notices"]), 4)
+        self.assertEqual(len(provenance["notices"]), 5)
         self.assertEqual(len(manifest["assets"]), 9)
         self.assertIn("PROJECT_REPOSITORY='fixture/planb'", (self.output / "install.sh").read_text())
+
+    def test_musl_notice_without_source_download(self):
+        lock = json.loads((PROJECT / "release-sources.lock.json").read_text())
+        notice = PROJECT / "notices/musl-COPYRIGHT"
+        self.assertEqual(digest(notice), lock["musl_notice_sha256"])
+        self.assertFalse(any(item["name"].startswith("musl-") for item in lock["sources"]))
+        self.package()
+        self.assertIn(notice.read_bytes(), (self.output / "NOTICES.txt").read_bytes())
+        with tarfile.open(next(self.output.glob("*-source.tar"))) as bundle:
+            self.assertEqual(bundle.extractfile("notices/musl-COPYRIGHT").read(), notice.read_bytes())
+            self.assertFalse(any(name.startswith("archives/musl-") for name in bundle.getnames()))
+
+    def test_changed_musl_notice_rejected_before_packaging(self):
+        (self.project / "notices/musl-COPYRIGHT").write_text("substitution")
+        with self.assertRaisesRegex(release.ReleaseError, "copyright notice"):
+            self.package()
+        self.assertFalse(self.output.exists())
 
     def cross_fixture(self):
         directory = self.root / "matrix"
