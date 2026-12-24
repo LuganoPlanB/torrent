@@ -114,3 +114,13 @@ and recompiles/tests a changed-input variant before restoring the pinned source.
 See [build/cache details](docs/static-build.md) for prerequisites and evidence.
 Resolve the documented OpenSSL exception and dependency-license questions before
 redistribution. Publication and installation remain separate milestones.
+
+## Optional desktop
+
+The separate Dear ImGui/ImKit/Clay desktop connects to the same private session
+as the CLI. It supports add, pause, resume, live details, keyboard navigation
+and visible pending/errors. Start the CLI session owner separately, then launch
+the desktop with `--session /absolute/private/session`. See the
+[desktop build, launch and shortcut guide](docs/desktop.md). Its native
+dependencies and Python client assets remain separate from the static terminal
+build and installer.

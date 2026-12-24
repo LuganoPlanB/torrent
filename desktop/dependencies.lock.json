@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "sources": {
+    "imgui": {
+      "repository": "ocornut/imgui",
+      "revision": "367b2c24f399988ddafc0bb4628da0106bcc09be",
+      "sha256": "cdba129fe413cea6212a17980494cdd0e6a660b86a34fb00efb53567edf494b2"
+    },
+    "imkit": {
+      "repository": "AokiMotohide/imgui-modern-kit",
+      "revision": "986d8d286a74fb7b2f724b9ef5d008af139aa887",
+      "sha256": "ca875b23461d90b9401ce77b1aea923c2530e6f19efe68ec4d9d89c9dc0b0230"
+    },
+    "clay": {
+      "repository": "nicbarker/clay",
+      "revision": "e6cc36941ab2af5d81107617039d6f527a1c660b",
+      "sha256": "e356d1ceec37d2fa29709f600789b6cd8cfa42272a5f05b99194b360945e0334"
+    }
+  }
+}
