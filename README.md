@@ -1,17 +1,21 @@
 # planb-torrent
 
 The first shipment will package the pinned rTorrent terminal client as a fully
-static Linux x86_64 musl executable. The current foundation provides verified
-source acquisition; it does not yet build or install that executable.
+static Linux x86_64 musl executable. Verified source acquisition and an isolated
+static engine and terminal build are available. Release packaging and installation follow.
 
 Read [the source map and shipment contract](docs/foundation.md) for the selected
 commits, build features, preserved behavior and redistribution requirements.
 
+See [the static engine recipe](docs/static-build.md) for the pinned musl SDK,
+source-built dependencies, build command and real engine integration checks.
+
 ## Verify and acquire sources
 
 Prerequisites: Linux, Python 3.11 or newer, and curl with HTTPS support for online
-acquisition. Tests need only Python 3.11+ and a POSIX shell. No sibling repository,
-Git checkout, root access or Python package installation is required.
+acquisition. Fast tests need Python 3.11+, Bash, a POSIX shell, pkg-config, make,
+gcc and GNU strings (from binutils). No sibling repository, Git checkout, root
+access or Python package installation is required.
 
 From this project directory, select an absolute destination outside the project:
 
@@ -65,12 +69,22 @@ contract suite using generated local archives: clean and repeated acquisition,
 missing/tampered inputs, concurrent archive replacement, snapshot size limits,
 modified output, archive safety, download failures and execution from an isolated
 project copy. It also checks the real default manifest and rejection of missing
-or malformed default manifests. It requires no network or upstream build
-dependencies. These tests establish acquisition behavior; they do not establish
+or malformed default manifests. It uses the fast-test tools listed above and
+runs without network access. Build contracts also exercise archive verification/snapshots,
+rejection of foreign or missing static library paths, environment isolation and
+the compile-only ccache wrapper. These fast tests do not establish
 source-pair build compatibility, ELF linkage, runtime behavior or release readiness.
 
-The next build milestone must pin static dependencies and toolchain inputs,
-bootstrap Autotools, build and run the actual upstream suites, prove final ELF
-linkage and exercise the terminal in isolation. Resolve the documented OpenSSL
-exception and dependency-license questions before redistribution. Publication
-and installation are not part of this foundation command.
+Run the cumulative native build/runtime/cache gate with verified compiler paths
+from the pinned action or a matching SDK extraction:
+
+```sh
+./check --full --work-dir /absolute/workspace/full-suite --download-dir /absolute/workspace/downloads --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
+```
+
+This gate validates workflow syntax, builds clean cold/warm object trees, restores
+real ccache contents, runs both upstream suites and isolated terminal checks,
+and recompiles/tests a changed-input variant before restoring the pinned source.
+See [build/cache details](docs/static-build.md) for prerequisites and evidence.
+Resolve the documented OpenSSL exception and dependency-license questions before
+redistribution. Publication and installation remain separate milestones.
