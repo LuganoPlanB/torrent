@@ -68,7 +68,8 @@ jobs:
             if test -f "$f"; then tail -n 40 "$f"; fi
           done
   cold:
-    runs-on: ubuntu-24.04
+    # Keep bubblewrap network namespaces usable without weakening runner policy.
+    runs-on: ubuntu-22.04
     outputs:
       identity: ${{ steps.build.outputs.identity }}
       attempt: ${{ github.run_attempt }}
@@ -76,6 +77,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
       - name: Provision required hosted-runner tools and preflight namespaces
         run: bash .github/scripts/setup-runner.sh
       - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
@@ -103,6 +107,12 @@ jobs:
           python3 scripts/ci.py cold --work-dir "$RUNNER_TEMP/cold"
           --download-dir "$RUNNER_TEMP/downloads" --cache-dir "$RUNNER_TEMP/compiler-cache"
           --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
+      - name: Show native check diagnostics
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/${{ github.job }}-logs/*.log "$RUNNER_TEMP"/${{ github.job }}/{,terminal/}logs/*.log; do
+            if test -f "$f"; then tail -n 25 "$f" | cut -c 1-400; fi
+          done
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         with:
@@ -179,7 +189,8 @@ jobs:
           retention-days: 7
   warm:
     needs: cold
-    runs-on: ubuntu-24.04
+    # Keep bubblewrap network namespaces usable without weakening runner policy.
+    runs-on: ubuntu-22.04
     outputs:
       artifact_id: ${{ steps.verified.outputs.artifact-id }}
       artifact_digest: ${{ steps.verified.outputs.artifact-digest }}
@@ -187,6 +198,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
       - name: Provision required hosted-runner tools and preflight namespaces
         run: bash .github/scripts/setup-runner.sh
       - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
@@ -221,6 +235,12 @@ jobs:
           python3 scripts/ci.py warm --work-dir "$RUNNER_TEMP/warm"
           --download-dir "$RUNNER_TEMP/downloads" --cache-dir "$RUNNER_TEMP/compiler-cache"
           --bundle-dir "$RUNNER_TEMP/cold-artifacts" --cc "$MUSL_CC" --cxx "$MUSL_CXX" --jobs 2
+      - name: Show native check diagnostics
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/${{ github.job }}-logs/*.log "$RUNNER_TEMP"/${{ github.job }}/{,terminal/}logs/*.log; do
+            if test -f "$f"; then tail -n 25 "$f" | cut -c 1-400; fi
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         id: verified
         with:
