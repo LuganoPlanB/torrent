@@ -94,6 +94,12 @@ def export_evidence(work, logs, export):
         target = export / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True).strip()
+    clean = not subprocess.check_output(["git", "status", "--porcelain"], cwd=PROJECT, text=True).strip()
+    with (export / "project-source.tar").open("wb") as output:
+        subprocess.run(["git", "archive", "--format=tar", commit], cwd=PROJECT, stdout=output, check=True)
+    (export / "project.json").write_text(json.dumps(dict(commit=commit, clean=clean,
+        source_archive_sha256=digest(export / "project-source.tar")), sort_keys=True, indent=2) + "\n")
     binary = export / "planb-torrent-linux-x86_64"
     if digest(binary) != verify_terminal(work)["binary_sha256"]:
         raise SourceError("exported artifact differs from verified binary")

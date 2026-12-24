@@ -17,6 +17,11 @@ def main(args):
     if args.offline:
         validator.append("--offline")
     subprocess.run(validator, cwd=PROJECT, check=True)
+    semver = ["python3", "scripts/check-semver-action.py", "--work-dir", str(root / "semver"),
+              "--download-dir", str(args.download_dir.resolve())]
+    if args.offline:
+        semver.append("--offline")
+    subprocess.run(semver, cwd=PROJECT, check=True)
     for phase in ("cold", "warm"):
         command = ["python3", "scripts/ci.py", phase, "--work-dir", str(root / phase),
                    "--cache-dir", str(root / (phase + "-cache")), "--download-dir", str(args.download_dir.resolve()),

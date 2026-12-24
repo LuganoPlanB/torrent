@@ -1,0 +1,21 @@
+{
+  "sdk_recipe_revision": "e8a2d316dd0ebcf1da8582f064094d1da30a8610",
+  "runtime_provenance": "SDK README identifies GCC 16.2.0 and musl 1.2.6; these source pins match dyne/musl v2.5.0 sources.sha256. This records available inputs, not verified equivalence of the SDK runtime archives to a rebuild.",
+  "sources": [
+    {
+      "name": "gcc-16.2.0.tar.xz",
+      "url": "https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz",
+      "sha256": "e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e"
+    },
+    {
+      "name": "musl-1.2.6.tar.gz",
+      "url": "https://musl.libc.org/releases/musl-1.2.6.tar.gz",
+      "sha256": "d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a"
+    },
+    {
+      "name": "dyne-musl-e8a2d316dd0ebcf1da8582f064094d1da30a8610.tar.gz",
+      "url": "https://codeload.github.com/dyne/musl/tar.gz/e8a2d316dd0ebcf1da8582f064094d1da30a8610",
+      "sha256": "93b9dd2261a138fd4af9d65caea34ab0f749cf8f6f4b353f5df40579c9a4ea50"
+    }
+  ]
+}
