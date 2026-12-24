@@ -2,16 +2,76 @@ name: Static musl client
 on:
   pull_request:
   push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
   group: static-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  cross:
+    name: Static Linux ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm_64, arm_hf, riscv_64]
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install build tools and QEMU user emulators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends autoconf automake libtool pkg-config ccache qemu-user
+      - name: Read target SDK pin
+        id: pin
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, os
+          with open("dependencies.lock.json") as source:
+              sdk = json.load(source)["cross_sdks"][os.environ["ARCH"]]
+          print("version=" + sdk["version"])
+          print("sha256=" + sdk["sha256"])
+          PYTHON
+      - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        id: musl
+        with:
+          target_arch: ${{ matrix.arch }}
+          version: ${{ steps.pin.outputs.version }}
+          sha256: ${{ steps.pin.outputs.sha256 }}
+      - name: Cross-compile the static terminal
+        env:
+          MUSL_CC: ${{ steps.musl.outputs.CC }}
+          MUSL_CXX: ${{ steps.musl.outputs.CXX }}
+        run: >-
+          python3 scripts/build.py --terminal --arch "$ARCH" --jobs 2
+          --cc "$MUSL_CC" --cxx "$MUSL_CXX"
+          --work-dir "$RUNNER_TEMP/cross" --download-dir "$RUNNER_TEMP/downloads"
+      - name: Verify static ELF and run target help under QEMU
+        run: >-
+          python3 scripts/cross.py --arch "$ARCH" --work-dir "$RUNNER_TEMP/cross"
+          --output "$RUNNER_TEMP/tested"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cross-${{ matrix.arch }}
+          path: ${{ runner.temp }}/tested
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Show build diagnostics
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/cross/{,terminal/}logs/*.log; do
+            if test -f "$f"; then tail -n 40 "$f"; fi
+          done
   cold:
     runs-on: ubuntu-24.04
     outputs:
       identity: ${{ steps.build.outputs.identity }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -56,13 +116,14 @@ jobs:
           include-hidden-files: false
           retention-days: 7
   version:
-    needs: warm
+    needs: [warm, cross]
     if: github.event_name == 'push' && !github.event.repository.fork && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
       eligible: ${{ steps.version.outputs.eligible }}
+      reviewed: ${{ steps.review.outputs.reviewed }}
       plan_id: ${{ steps.plan.outputs.artifact-id }}
       plan_digest: ${{ steps.plan.outputs.artifact-digest }}
     steps:
@@ -72,6 +133,18 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - name: Report redistribution readiness
+        id: review
+        run: |
+          PYTHONPATH=scripts python3 - <<'PYTHON'
+          import os
+          from release_assets import PROJECT, review_current
+          ready = review_current(PROJECT)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"reviewed={str(ready).lower()}", file=out)
+          if not ready:
+              print("::warning::Public release held pending redistribution review for current inputs")
+          PYTHON
       - name: Check release destination and complete tag history
         id: prepare
         run: python3 scripts/release_version.py prepare --plan "$RUNNER_TEMP/version.json"
@@ -132,13 +205,13 @@ jobs:
           --destination "$RUNNER_TEMP/planb-toolchain"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: cold-${{ github.run_id }}-${{ github.run_attempt }}
+          name: cold-${{ github.run_id }}-${{ needs.cold.outputs.attempt }}
           path: ${{ runner.temp }}/cold-artifacts
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         with:
           path: ${{ runner.temp }}/compiler-cache
-          key: static-${{ needs.cold.outputs.identity }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: static-${{ needs.cold.outputs.identity }}-${{ github.run_id }}-${{ needs.cold.outputs.attempt }}
           fail-on-cache-miss: true
       - name: Restore cache, rebuild clean objects and test changed input
         env:
@@ -183,6 +256,10 @@ jobs:
           artifact-ids: ${{ needs.warm.outputs.artifact_id }}
           path: ${{ runner.temp }}/verified
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: cross-*
+          path: ${{ runner.temp }}/cross-artifacts
       - name: Bind exact tested artifact, sources, notices and installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -192,6 +269,7 @@ jobs:
           PLAN_DIGEST: ${{ needs.version.outputs.plan_digest }}
         run: >-
           python3 scripts/release_assets.py package --export-dir "$RUNNER_TEMP/verified"
+          --cross-dir "$RUNNER_TEMP/cross-artifacts"
           --plan "$RUNNER_TEMP/release-plan/version.json" --download-dir "$RUNNER_TEMP/sources"
           --runtime-dir "$RUNNER_TEMP/runtime-sources" --output "$RUNNER_TEMP/release-package"
           --artifact-id "$ARTIFACT_ID" --artifact-digest "$ARTIFACT_DIGEST"
@@ -205,7 +283,7 @@ jobs:
           retention-days: 7
   publish:
     needs: [version, package]
-    if: needs.version.outputs.eligible == 'true' && github.event_name == 'push' && !github.event.repository.fork && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: needs.version.outputs.eligible == 'true' && needs.version.outputs.reviewed == 'true' && github.event_name == 'push' && !github.event.repository.fork && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     permissions:
       contents: write

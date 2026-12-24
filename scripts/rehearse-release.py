@@ -73,8 +73,11 @@ else:
 ''')
     transport.chmod(0o755)
     command=(PROJECT/"README.md").read_text().split("<!-- release-install-command -->",1)[1].split("```sh\n",1)[1].split("```",1)[0].strip()
-    owner, repository = plan["repository"].split("/")
-    command=command.replace("CONFIRMED_OWNER",owner).replace("CONFIRMED_REPOSITORY",repository)
+    destination = json.loads((PROJECT / "release-config.json").read_text())["repository"]
+    origin = "https://github.com/" + destination + "/"
+    if command.count(origin) != 1:
+        raise ReleaseError("README installer destination differs from release configuration")
+    command = command.replace(origin, "https://github.com/" + plan["repository"] + "/")
     env=dict(os.environ, HOME=str(home), PATH=str(tools)+os.pathsep+os.environ["PATH"],
         FIXTURE_REPOSITORY=plan["repository"], FIXTURE_VERSION=plan["version"], FIXTURE_ASSETS=str(api_root),
         FIXTURE_REQUESTS=str(args.work_dir/"installer-requests.jsonl"),

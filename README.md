@@ -1,9 +1,9 @@
 # planb-torrent
 
-The first shipment will package the pinned rTorrent terminal client as a fully
-static Linux x86_64 musl executable. Verified source acquisition and an isolated
-static engine and terminal build are available, along with a verified release
-installer. Release packaging and destination confirmation follow.
+Build a fully static rTorrent terminal for Linux x86-64, ARM64, ARM hard-float
+and RISC-V 64. The [workflow](.github/workflows/static.yml) uses pinned Dyne
+musl toolchains. See [target names and checks](docs/static-build.md#linux-targets)
+and [release gates](docs/release.md).
 
 Read [the source map and shipment contract](docs/foundation.md) for the selected
 commits, build features, preserved behavior and redistribution requirements.
@@ -13,22 +13,20 @@ source-built dependencies, build command and real engine integration checks.
 
 See [installer usage and its release contract](docs/installer.md) for private
 staging, atomic installation under `$PREFIX/bin`, PATH guidance and the shell
-download command. The installer remains unbound until the actual release
-destination is confirmed; no public installation URL exists yet.
-
-After the destination and publication are confirmed, replace `CONFIRMED_OWNER`
-and `CONFIRMED_REPOSITORY` below with that GitHub destination. This command
-downloads its release-bound installer and installs under `$HOME/.local/bin`:
+download command. The source installer is a template. The release workflow
+binds it to `LuganoPlanB/torrent`. Public binaries require a completed
+redistribution review. Check [Releases](https://github.com/LuganoPlanB/torrent/releases)
+before using this command to install under `$HOME/.local/bin`:
 
 <!-- release-install-command -->
 ```sh
-( umask 077 && installer_dir=$(mktemp -d) && trap 'rm -rf "$installer_dir"' 0 && status=$(curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 120 --max-filesize 262144 --output "$installer_dir/install.sh" --write-out '%{http_code}' 'https://github.com/CONFIRMED_OWNER/CONFIRMED_REPOSITORY/releases/latest/download/install.sh') && [ "$status" = 200 ] && sh "$installer_dir/install.sh" )
+( umask 077 && installer_dir=$(mktemp -d) && trap 'rm -rf "$installer_dir"' 0 && status=$(curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 120 --max-filesize 262144 --output "$installer_dir/install.sh" --write-out '%{http_code}' 'https://github.com/LuganoPlanB/torrent/releases/latest/download/install.sh') && [ "$status" = 200 ] && sh "$installer_dir/install.sh" )
 ```
 
 Set `PREFIX` to a writable absolute directory to override the install prefix.
 Add its `bin` directory to PATH in your own shell. See [release assembly and
 recovery](docs/release.md) for source contents, publication gates and the local
-interrupted-upload rehearsal. The placeholder URL is not a published release.
+interrupted-upload rehearsal.
 
 For scripts, use the separate [shared-session CLI](docs/cli.md) with add, list,
 pause, resume and status commands and versioned JSON output. It requires Python
