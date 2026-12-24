@@ -10,6 +10,11 @@ from build import PROJECT, SourceError, acquire, digest, run, unpack, verified_a
 from provenance import lock_identity, save_inventory, verify_engine, verify_locks
 
 
+def copy_stripped(executable, destination, env, log):
+    shutil.copy2(executable, destination)
+    run([env["STRIP"], "--strip-all", str(destination)], executable.parent, env, log)
+
+
 def build_terminal(args):
     work = args.work_dir.resolve()
     selected_locks = lock_identity()
@@ -53,8 +58,7 @@ def build_terminal(args):
     link_flags = env["LDFLAGS"] + " -Wl,-Map=" + str(artifacts / "planb-torrent.map")
     run(["make", f"-j{args.jobs}", "V=1", "LDFLAGS=" + link_flags], source, env, logs / "rtorrent.log")
     binary = artifacts / f"planb-torrent-linux-{arch}"
-    shutil.copy2(source / "src/rtorrent", binary)
-    run([env["STRIP"], "--strip-all", str(binary)], source, env, logs / "rtorrent.log")
+    copy_stripped(source / "src/rtorrent", binary, env, logs / "rtorrent.log")
     if digest(prefix / "lib/libtorrent.a") != engine_hash:
         raise SourceError("terminal build changed the verified engine archive")
     map_text = (artifacts / "planb-torrent.map").read_text()
