@@ -41,12 +41,25 @@ def review_current(project):
     return bool(review.get("approved") is True and review.get("review") and review.get("binding") == binding(project))
 
 
+def publication_authorized(project):
+    if review_current(project):
+        return True
+    config = json.loads((project / "release-config.json").read_text())
+    review = json.loads((project / "redistribution-review.json").read_text())
+    owner = review.get("owner_authorization")
+    return (isinstance(owner, dict) and isinstance(owner.get("authorized_by"), str)
+            and bool(owner["authorized_by"].strip())
+            and owner.get("repository") == config["repository"]
+            and owner.get("branch") == config["default_branch"]
+            and owner.get("binding") == binding(project))
+
+
 def publication_guard(project, plan, event, env, *, packaging=False):
     config = json.loads((project / "release-config.json").read_text())
     if config.get("publication_enabled") is not True or not trusted(config, event, env):
         raise ReleaseError("publication disabled or destination/event untrusted")
-    if not packaging and not review_current(project):
-        raise ReleaseError("redistribution review incomplete or bound to different inputs")
+    if not packaging and not publication_authorized(project):
+        raise ReleaseError("redistribution review incomplete and owner authorization absent or bound to different inputs")
     if (plan.get("eligible") is not True or not TAG.fullmatch(plan.get("version", ""))
             or plan.get("repository") != config["repository"] or plan.get("commit") != env["GITHUB_SHA"]
             or plan.get("default_branch") != config["default_branch"]):

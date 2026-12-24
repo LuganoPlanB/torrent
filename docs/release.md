@@ -9,9 +9,9 @@ Its metadata, implementation and packaged Node 24 entry point were inspected.
 The destination is `LuganoPlanB/torrent` on `main`. Pull requests build and
 verify the [four Linux targets](static-build.md#linux-targets) with read-only
 permissions. A trusted push can package a candidate after all four pass.
-Only the publish job has write permission. It remains skipped until the
-redistribution review is approved and bound to the current lock files.
-The publisher independently rechecks that approval and the destination.
+Only the publish job has write permission. The version job and publisher
+independently check the destination and release authorization. Missing or
+stale authorization fails the version job so a skipped release is visible.
 
 After both cold and warm CI jobs pass, the version job checks out the exact
 tested event SHA with complete history and tags. Only a push to the configured
@@ -107,19 +107,19 @@ neither fetches nor bundles a separate musl source archive. It verifies
 The lock retains GCC 16.2.0 sources and the Dyne SDK build recipe at
 `e8a2d316dd0ebcf1da8582f064094d1da30a8610` for toolchain provenance.
 
-The production gate remains closed
-in `redistribution-review.json`: applicable GPLv2/LibreSSL grants, runtime
-exceptions/provenance and the udns source/relinking route still need a recorded
-review. Approval must name its review evidence and bind the exact dependency,
-source-pair and runtime-source lock digests. Source packaging alone does not
-resolve those inherited questions or claim redistribution clearance.
+The owner authorized binary publication on `LuganoPlanB/torrent` main for
+the three lock digests in [redistribution-review.json](../redistribution-review.json).
+Changing a lock requires renewed authorization or a completed review bound
+to the new inputs. The open review covers LibreSSL compatibility, runtime
+provenance and the udns relinking route. Its status and the separate owner
+authorization travel with the source bundle and provenance.
 
 ## Draft reconciliation and publication
 
 Packaging uses read permissions. The publication job consumes that exact
 package artifact ID/digest, verifies it against the current run/head SHA and
 rechecks the original warm artifact. Only its final script has `contents: write`.
-The script validates destination, trusted push metadata, authority, review,
+The script validates destination, trusted push metadata, release authorization,
 version plan, local tag history and every package file before publication.
 Its GitHub REST transport has fixed GitHub origins; authenticated API calls do
 not follow redirects. Signed asset downloads use a fresh unauthenticated request

@@ -63,7 +63,8 @@ checksum sidecars aligned with the
 the terminal under `$PREFIX/bin`.
 
 Check `release-config.json` and `redistribution-review.json` before release
-work. The destination is `LuganoPlanB/torrent` on `main`. Redistribution review is open.
+work. The destination is `LuganoPlanB/torrent` on `main`. The owner authorized
+the current lock digests. Redistribution review remains open.
 Use the [local release rehearsal](docs/release.md#local-checks) to test
 interrupted uploads and fresh installation. Public pushes, tags and releases
 require explicit authorization for the actual destination.

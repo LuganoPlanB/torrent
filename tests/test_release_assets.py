@@ -498,6 +498,20 @@ class ReleaseContracts(unittest.TestCase):
         with self.assertRaisesRegex(release.ReleaseError, "different inputs"):
             release.publication_guard(self.project, self.plan, event, env)
 
+    def test_owner_authorization_requires_bound_destination_and_inputs(self):
+        config = dict(repository="fixture/planb", default_branch="main", publication_enabled=True)
+        self.json(self.project / "release-config.json", config)
+        approval = dict(authorized_by="Fixture", repository="fixture/planb",
+                        branch="main", binding=release.binding(self.project))
+        path = self.project / "redistribution-review.json"
+        self.json(path, dict(approved=False, owner_authorization=approval))
+        self.assertTrue(release.publication_authorized(self.project))
+        self.assertFalse(release.review_current(self.project))
+        for key, value in (("binding", {}), ("authorized_by", ""), ("repository", "foreign/repo"), ("branch", "dev")):
+            with self.subTest(key=key):
+                self.json(path, dict(approved=False, owner_authorization={**approval, key: value}))
+                self.assertFalse(release.publication_authorized(self.project))
+
     def test_ci_artifact_identity_rejects_stale_sha_run_digest_or_expiry(self):
         class API:
             value = dict(id=7, expired=False, digest="sha256:"+"c"*64, name="tested", workflow_run=dict(head_sha="a"*40,id=123))
