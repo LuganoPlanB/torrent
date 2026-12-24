@@ -145,7 +145,7 @@ def changed_input(work, cache, logs, jobs, checks):
         (probe / "symbols.txt").write_text("\n".join(line for line in symbols.splitlines()
                                                      if "planb_cache_probe" in line) + "\n")
         variant = probe / "variant"
-        copy_stripped(source / "src/rtorrent", variant, env, probe / "compile.log")
+        copy_stripped(source / "src/rtorrent", variant, env, probe / "strip.log")
         spec = importlib.util.spec_from_file_location("check_terminal", PROJECT / "scripts/check-terminal.py")
         checker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(checker)
@@ -159,7 +159,7 @@ def changed_input(work, cache, logs, jobs, checks):
         main.write_bytes(original)
         command(["make", f"-j{jobs}", "V=1", "LDFLAGS=" + flags], source, env, probe / "restore.log", checks)
     restored = probe / "restored"
-    copy_stripped(source / "src/rtorrent", restored, env, probe / "restore.log")
+    copy_stripped(source / "src/rtorrent", restored, env, probe / "strip.log")
     if digest(restored) != build["binary_sha256"]:
         raise SourceError("restored pinned source did not reproduce the verified terminal binary")
     verify_terminal(work)
