@@ -6,5 +6,15 @@
     "Record applicable grants and resolve GPLv2 compatibility with the selected LibreSSL legacy OpenSSL-family notices.",
     "Verify the SDK's musl/libstdc++/libgcc runtime provenance against its recipe, source packages, patches and runtime exceptions.",
     "Record the LGPL udns source/relinking route and the complete notice inventory before redistribution."
-  ]
+  ],
+  "owner_authorization": {
+    "authorized_by": "Jaromil <jaromil@dyne.org>",
+    "repository": "LuganoPlanB/torrent",
+    "branch": "main",
+    "binding": {
+      "dependencies.lock.json": "40c4530e90215087551d8d9dcadd3f62807c51308f0538f6040eecf2d1a90542",
+      "sources.lock.json": "157432ebd12a6137da158337a398e7254102df24a38b133a8b480ef0e17f8f69",
+      "release-sources.lock.json": "672fc737863c8d12a78f42864a822bda1a8bdeec17d9aa789bd7cbc32821e2ee"
+    }
+  }
 }

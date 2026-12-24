@@ -14,8 +14,8 @@ source-built dependencies, build command and real engine integration checks.
 See [installer usage and its release contract](docs/installer.md) for private
 staging, atomic installation under `$PREFIX/bin`, PATH guidance and the shell
 download command. The source installer is a template. The release workflow
-binds it to `LuganoPlanB/torrent`. Public binaries require a completed
-redistribution review. Check [Releases](https://github.com/LuganoPlanB/torrent/releases)
+binds it to `LuganoPlanB/torrent`. The owner authorized publication for the
+[current inputs](redistribution-review.json). Check [Releases](https://github.com/LuganoPlanB/torrent/releases)
 before using this command to install under `$HOME/.local/bin`:
 
 <!-- release-install-command -->
@@ -110,8 +110,8 @@ workflow syntax and version planning, builds clean cold/warm object trees, resto
 real ccache contents, runs both upstream suites and isolated terminal checks,
 and recompiles/tests a changed-input variant before restoring the pinned source.
 See [build/cache details](docs/static-build.md) for prerequisites and evidence.
-Resolve the documented OpenSSL exception and dependency-license questions before
-redistribution. Publication and installation remain separate milestones.
+See the [release policy](docs/release.md) for the open redistribution questions
+and the scope of the owner’s authorization.
 
 ## Optional desktop
 
