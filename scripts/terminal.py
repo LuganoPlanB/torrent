@@ -54,6 +54,7 @@ def build_terminal(args):
     run(["make", f"-j{args.jobs}", "V=1", "LDFLAGS=" + link_flags], source, env, logs / "rtorrent.log")
     binary = artifacts / f"planb-torrent-linux-{arch}"
     shutil.copy2(source / "src/rtorrent", binary)
+    run([env["STRIP"], "--strip-all", str(binary)], source, env, logs / "rtorrent.log")
     if digest(prefix / "lib/libtorrent.a") != engine_hash:
         raise SourceError("terminal build changed the verified engine archive")
     map_text = (artifacts / "planb-torrent.map").read_text()

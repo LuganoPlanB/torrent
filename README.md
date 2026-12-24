@@ -11,22 +11,12 @@ commits, build features, preserved behavior and redistribution requirements.
 See [the static engine recipe](docs/static-build.md) for the pinned musl SDK,
 source-built dependencies, build command and real engine integration checks.
 
-See [installer usage and its release contract](docs/installer.md) for private
-staging, atomic installation under `$PREFIX/bin`, PATH guidance and the shell
-download command. The source installer is a template. The release workflow
-binds it to `LuganoPlanB/torrent`. The owner authorized publication for the
-[current inputs](redistribution-review.json). Check [Releases](https://github.com/LuganoPlanB/torrent/releases)
-before using this command to install under `$HOME/.local/bin`:
-
-<!-- release-install-command -->
-```sh
-( umask 077 && installer_dir=$(mktemp -d) && trap 'rm -rf "$installer_dir"' 0 && status=$(curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 120 --max-filesize 262144 --output "$installer_dir/install.sh" --write-out '%{http_code}' 'https://github.com/LuganoPlanB/torrent/releases/latest/download/install.sh') && [ "$status" = 200 ] && sh "$installer_dir/install.sh" )
-```
-
-Set `PREFIX` to a writable absolute directory to override the install prefix.
-Add its `bin` directory to PATH in your own shell. See [release assembly and
-recovery](docs/release.md) for source contents, publication gates and the local
-interrupted-upload rehearsal.
+Download the matching `rtorrent-x86_64`, `rtorrent-aarch64`,
+`rtorrent-armv7l` or `rtorrent-riscv64` file from
+[Releases](https://github.com/LuganoPlanB/torrent/releases). Use `uname -m`
+to check the machine type, then make the downloaded file executable with
+`chmod +x`. The repository keeps [install.sh](install.sh) for future installer
+work. See [release assembly](docs/release.md) for CI checks and publication.
 
 For scripts, use the separate [shared-session CLI](docs/cli.md) with add, list,
 pause, resume and status commands and versioned JSON output. It requires Python

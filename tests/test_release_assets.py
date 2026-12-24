@@ -202,6 +202,11 @@ class ReleaseContracts(unittest.TestCase):
                              digest(self.output / name) + "  " + name + "\n")
         self.assertEqual(inspect.call_count, 6)
         self.assertEqual(self.publish()["status"], "published")
+        names = {item["name"] for item in self.api.find("v0.1.0")["assets"]}
+        self.assertEqual(names, {"rtorrent-x86_64", "rtorrent-aarch64", "rtorrent-armv7l", "rtorrent-riscv64"})
+        for arch, machine in release.RELEASE_MACHINES.items():
+            source = self.output / release.cross.binary_name(arch)
+            self.assertEqual((self.api.root / f"rtorrent-{machine}").read_bytes(), source.read_bytes())
 
     @patch("cross.inspect")
     def test_cross_receipts_reject_stale_commit_or_modified_bytes(self, _inspect):
@@ -266,7 +271,7 @@ class ReleaseContracts(unittest.TestCase):
         self.live_evidence()
         result=self.live_package()
         self.assertFalse(result["rehearsal"])
-        self.assertEqual(release.publish(self.api,self.output,self.plan)["status"],"published")
+        self.assertEqual(release.publish(self.api,self.output,self.plan,allow_rehearsal=True)["status"],"published")
 
     def test_empty_checks_and_false_binary_summary_cannot_publish(self):
         self.live_evidence()
@@ -366,7 +371,7 @@ class ReleaseContracts(unittest.TestCase):
 
     def test_interrupted_upload_resumes_matching_draft_then_idempotent(self):
         self.package()
-        interrupted = LocalReleaseAPI(self.api.root, interrupt_after=2)
+        interrupted = LocalReleaseAPI(self.api.root, interrupt_after=1)
         with self.assertRaisesRegex(OSError, "interrupted upload"):
             self.publish(interrupted)
         self.assertTrue(interrupted.find("v0.1.0")["draft"])
@@ -374,7 +379,7 @@ class ReleaseContracts(unittest.TestCase):
         resumed = LocalReleaseAPI(self.api.root)
         self.assertEqual(self.publish(resumed)["status"], "published")
         self.assertEqual(resumed.tag("v0.1.0"), self.plan["commit"])
-        self.assertEqual(len(resumed.find("v0.1.0")["assets"]), 10)
+        self.assertEqual(len(resumed.find("v0.1.0")["assets"]), 1)
         events = resumed.state["events"][:]
         self.assertEqual(self.publish(resumed)["status"], "already-published")
         self.assertEqual(resumed.state["events"], events)

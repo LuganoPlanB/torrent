@@ -81,15 +81,13 @@ Each cross job exports a binary and a receipt identifying its tested commit,
 SDK, input locks and QEMU driver. Packaging verifies the three artifact ZIPs
 against the run and commit and checks each receipt and ELF before assembly.
 
-The production package contains sixteen assets. Each of the four targets
-ships `planb-torrent-linux-TARGET` and a canonical `.sha256` sidecar.
-The remaining assets are `planb-torrent-vVERSION-source.tar`, the fixed-origin
-`install.sh`, `NOTICES.txt`, `BUILD.md`, `provenance.json` and
-`release-manifest.json`, plus `planb-torrent-cli.pyz` and its `.sha256` sidecar.
-The CLI is a deterministic Python 3 zipapp; package checks compare its members
-with the tested project source archive. Local dirty rehearsals archive the
-current tracked and untracked source bytes; production still requires the exact
-clean Git archive. The source tar contains the exact tested project source
+GitHub Releases publishes four tested executables: `rtorrent-x86_64`,
+`rtorrent-aarch64`, `rtorrent-armv7l` and `rtorrent-riscv64`.
+The Actions package retains checksums, source archives, notices, build
+provenance, the installer fixture and the CLI for verification. The source
+installer lives in the repository root.
+
+The CI source tar contains the exact tested project source
 archive, both complete upstream source archives, every selected dependency
 source (including test-only CppUnit), GCC runtime sources and the selected
 SDK build recipe with its patches. Project source carries the build/install
@@ -133,7 +131,7 @@ must match. Uploaded assets stay in a draft. A rerun resumes only a draft with
 that exact identity; existing assets are downloaded and compared byte for byte.
 Wrong tags, different manifests, extra/duplicate assets and differing bytes are
 preserved and refused. An empty `starter` upload may be removed only from the
-matching draft. Missing expected assets are uploaded, then all ten downloads
+matching draft. Missing expected assets are uploaded, then all published binary downloads
 are checked for digest, size and uploaded status. Only afterward is the tag
 created (or a matching tag retained), rechecked, and the draft published as
 latest. Matching complete published releases return without mutation. Incomplete
@@ -192,8 +190,8 @@ The first command requires every source archive in the selected directories;
 omit `--offline` only for authorized HTTPS acquisition of missing locked inputs.
 Rehearsal packages are marked and cannot enter the production publisher. The
 second command persists a local draft, injects an interrupted upload, resumes,
-checks a mutation-free retry, downloads the ten fixture assets, runs the exact
-README command after substituting its fixture destination, verifies the installed
+checks a mutation-free retry, verifies the published fixture binaries and runs the
+repository installer against local fixture downloads, verifies the installed
 binary and launches help under fresh HOME. It reruns the minimal-root terminal
 PTY test using those installed bytes. Its curl fixture serves only local bytes;
 the PTY has an isolated network namespace. A fixture result has no public URL.
