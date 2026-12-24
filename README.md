@@ -2,7 +2,8 @@
 
 The first shipment will package the pinned rTorrent terminal client as a fully
 static Linux x86_64 musl executable. Verified source acquisition and an isolated
-static engine and terminal build are available. Release packaging and installation follow.
+static engine and terminal build are available, along with a verified release
+installer. Release packaging and destination confirmation follow.
 
 Read [the source map and shipment contract](docs/foundation.md) for the selected
 commits, build features, preserved behavior and redistribution requirements.
@@ -10,11 +11,16 @@ commits, build features, preserved behavior and redistribution requirements.
 See [the static engine recipe](docs/static-build.md) for the pinned musl SDK,
 source-built dependencies, build command and real engine integration checks.
 
+See [installer usage and its release contract](docs/installer.md) for private
+staging, atomic installation under `$PREFIX/bin`, PATH guidance and the shell
+download command. The installer remains unbound until the actual release
+destination is confirmed; no public installation URL exists yet.
+
 ## Verify and acquire sources
 
 Prerequisites: Linux, Python 3.11 or newer, and curl with HTTPS support for online
 acquisition. Fast tests need Python 3.11+, Bash, a POSIX shell, pkg-config, make,
-gcc and GNU strings (from binutils). No sibling repository, Git checkout, root
+gcc, sha256sum (from coreutils) and GNU strings (from binutils). No sibling repository, Git checkout, root
 access or Python package installation is required.
 
 From this project directory, select an absolute destination outside the project:
