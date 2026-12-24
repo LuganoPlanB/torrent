@@ -445,7 +445,10 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
             verify_cli_source(exported / CLI, project_archive.read_bytes())
         except ValueError as error:
             raise ReleaseError(str(error)) from error
-        notices = {}
+        musl_notice = (project / "notices/musl-COPYRIGHT").read_bytes()
+        if hashlib.sha256(musl_notice).hexdigest() != runtime["musl_notice_sha256"]:
+            raise ReleaseError("musl copyright notice differs from lock")
+        notices = {"musl-COPYRIGHT": musl_notice}
         source_name = "planb-torrent-" + plan["version"] + "-source.tar"
         with tarfile.open(stage / source_name, "w") as bundle:
             add_bytes(bundle, "project-source.tar", project_archive.read_bytes())
@@ -479,7 +482,7 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
         (stage / "install.sh").write_text(installer.replace("PROJECT_REPOSITORY=''", "PROJECT_REPOSITORY='" + plan["repository"] + "'", 1))
         (stage / "NOTICES.txt").write_text("Source archives retain all per-file notices. Extract the source bundle for full texts.\n"
             "Runtime source provenance and redistribution review: see release-sources.lock.json and redistribution-review.json in the bundle.\n"
-            + "\n".join(sorted(notices)) + "\n")
+            + "\n".join(sorted(notices)) + "\n\n" + musl_notice.decode("utf-8"))
         (stage / "BUILD.md").write_bytes(instructions)
         provenance = dict(schema=1, version=plan["version"], commit=plan["commit"], repository=plan["repository"],
             rehearsal=rehearsal, ci_artifact=identity, export_manifest_sha256=digest(exported / "manifest.json"),
