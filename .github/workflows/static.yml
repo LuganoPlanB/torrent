@@ -40,6 +40,7 @@ jobs:
         id: musl
         with:
           target_arch: ${{ matrix.arch }}
+          profile: static-x11
           version: ${{ steps.pin.outputs.version }}
           sha256: ${{ steps.pin.outputs.sha256 }}
       - name: Cross-compile the static terminal
@@ -96,8 +97,9 @@ jobs:
         id: musl
         with:
           target_arch: x86_64
-          version: v2.5.0
-          sha256: 5e2c22c32f4618c778d95f715e79f25c47bdac3589f9eba4717fb59d5697485e
+          profile: static-x11
+          version: v4.0.0
+          sha256: 53d059be3b7ade7411c402fc57319400971490b4d4bc9b433a6f52e059c111ac
       - name: Give the action compiler a stable job-local path
         id: toolchain
         env:
@@ -220,8 +222,9 @@ jobs:
         id: musl
         with:
           target_arch: x86_64
-          version: v2.5.0
-          sha256: 5e2c22c32f4618c778d95f715e79f25c47bdac3589f9eba4717fb59d5697485e
+          profile: static-x11
+          version: v4.0.0
+          sha256: 53d059be3b7ade7411c402fc57319400971490b4d4bc9b433a6f52e059c111ac
       - name: Give the action compiler a stable job-local path
         id: toolchain
         env:

@@ -1,6 +1,6 @@
 {
-  "sdk_recipe_revision": "e8a2d316dd0ebcf1da8582f064094d1da30a8610",
-  "runtime_provenance": "Dyne v2.5.0 supplies the linked runtimes. Package GCC 16.2.0 sources and the Dyne build recipe. For musl 1.2.6 include only its copyright notice.",
+  "sdk_recipe_revision": "ce461396eebd0fff7dca42a7bef6a3143fbffd09",
+  "runtime_provenance": "Dyne v4.0.0 supplies the linked runtimes. Package GCC 16.2.0 sources and the Dyne build recipe. For musl 1.2.6 include only its copyright notice.",
   "sources": [
     {
       "name": "gcc-16.2.0.tar.xz",
@@ -8,9 +8,9 @@
       "sha256": "e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e"
     },
     {
-      "name": "dyne-musl-e8a2d316dd0ebcf1da8582f064094d1da30a8610.tar.gz",
-      "url": "https://codeload.github.com/dyne/musl/tar.gz/e8a2d316dd0ebcf1da8582f064094d1da30a8610",
-      "sha256": "93b9dd2261a138fd4af9d65caea34ab0f749cf8f6f4b353f5df40579c9a4ea50"
+      "name": "dyne-musl-ce461396eebd0fff7dca42a7bef6a3143fbffd09.tar.gz",
+      "url": "https://codeload.github.com/dyne/musl/tar.gz/ce461396eebd0fff7dca42a7bef6a3143fbffd09",
+      "sha256": "f379d9e9d5cb636a545ac80972fc89c17baf72e6930278959b3cb146c5225598"
     }
   ],
   "musl_notice_sha256": "b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b"
