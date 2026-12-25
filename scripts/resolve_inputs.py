@@ -38,8 +38,9 @@ def record_archive(name, url, downloads):
         snapshot = Path(temporary) / name
         subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
                         "--proto", "=https", "--proto-redir", "=https", "--max-time", "120",
+                        "--retry", "2", "--retry-max-time", "240",
                         "--max-filesize", str(128 * 1024 * 1024), "--output", str(snapshot), url],
-                       check=True, timeout=130)
+                       check=True, timeout=370)
         snapshot.replace(path)
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024 * 1024:
         raise SourceError(f"invalid dependency archive: {name}")

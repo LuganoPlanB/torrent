@@ -16,7 +16,8 @@ dependencies and saves a `build-inputs.json` in the download directory. Offline
 mode requires the saved
 snapshot, SDK, and source archives already present. Set `PLANB_BUILD_INPUTS`
 to reuse an explicit snapshot. CI shares one snapshot across all target jobs
-and exports it as build evidence.
+and exports it as build evidence. The resolver ships the three desktop
+archives with the snapshot so the build jobs can reuse the downloaded bytes.
 
 Downloads are verified against the selected snapshot before use. The project
 records the upstream rTorrent/libtorrent source pair in
