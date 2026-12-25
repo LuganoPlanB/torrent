@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -21,6 +22,37 @@ class BuildContracts(unittest.TestCase):
     def test_missing_offline_archive_fails_without_download(self):
         with self.assertRaisesRegex(build.SourceError, "missing offline archive"):
             build.verified_archive({"name": "required.tar.gz"}, self.root, True)
+
+    def test_archive_download_uses_pinned_mirror_after_timeout(self):
+        item = {"name": "archive.tar.gz", "url": "https://primary.example/archive",
+                "mirrors": ["https://mirror.example/archive"],
+                "sha256": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c"}
+        def download(command, **_):
+            path = Path(command[command.index("--output") + 1])
+            self.assertFalse(path.exists())
+            if command[-1] == item["url"]:
+                path.write_bytes(b"partial")
+                raise subprocess.CalledProcessError(28, command)
+            path.write_bytes(b"B")
+
+        with patch("build.subprocess.run", side_effect=download) as curl:
+            result = build.verified_archive(item, self.root, False)
+        self.assertEqual(result.read_bytes(), b"B")
+        self.assertEqual([call.args[0][-1] for call in curl.call_args_list],
+                         [item["url"], *item["mirrors"]])
+        self.assertFalse((self.root / "archive.tar.gz.part").exists())
+
+    def test_bad_checksum_does_not_fall_back_to_mirror(self):
+        item = {"name": "archive.tar.gz", "url": "https://primary.example/archive",
+                "mirrors": ["https://mirror.example/archive"], "sha256": "0" * 64}
+        def download(command, **_):
+            Path(command[command.index("--output") + 1]).write_bytes(b"unexpected archive")
+
+        with patch("build.subprocess.run", side_effect=download) as curl:
+            with self.assertRaisesRegex(build.SourceError, "SHA-256 mismatch"):
+                build.verified_archive(item, self.root, False)
+        curl.assert_called_once()
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_libressl_absolute_ssl_install_stays_in_destdir(self):
         source = self.root / "source"
