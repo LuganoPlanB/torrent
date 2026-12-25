@@ -61,7 +61,7 @@ security boundary. Network/discovery behavior remains as documented there.
 Pass `--offline` to acquisition to require cached archives. Repeated acquisition
 compares the complete dependency tree with newly verified archives and rejects
 edits. Copy `desktop-assets` alongside a relocated executable: it contains the
-locked ImKit Inter font and its OFL notice. The program resolves assets beside
+ImKit Inter font and its OFL notice. The program resolves assets beside
 its own executable, independently of the current directory; a missing font is
 an explicit launch error. Desktop source dependencies retain their original
 licenses (Dear ImGui and Clay MIT, ImKit MIT, Inter OFL).
@@ -111,7 +111,7 @@ python3 -m unittest discover -s tests -p test_desktop.py -v
 ctest --test-dir /workspace/build --output-on-failure --no-tests=error
 python3 -B tests/desktop/owned_display.py --probe
 python3 -B tests/desktop/owned_display.py --output /workspace/evidence --timeout 90 -- /workspace/build/planb-torrent-desktop --smoke '{output}/captures'
-python3 -B tests/desktop/capture_native.py /workspace/evidence/run-EXACT/captures --expected 12 --binary /workspace/build/planb-torrent-desktop --input desktop/workspace.cpp --input desktop/dependencies.lock.json
+python3 -B tests/desktop/capture_native.py /workspace/evidence/run-EXACT/captures --expected 12 --binary /workspace/build/planb-torrent-desktop --input desktop/workspace.cpp --input /workspace/downloads/desktop-sources.json
 python3 -B tests/desktop/owned_display.py --output /workspace/journey-matrix -- /workspace/build/planb-torrent-desktop --smoke-journey '{output}/captures'
 python3 -B tests/desktop/owned_display.py --output /workspace/live --timeout 150 -- python3 -B tests/desktop/live_journey.py --binary /workspace/build/planb-torrent-desktop --engine /absolute/verified/planb-torrent --output '{output}/journey'
 ```

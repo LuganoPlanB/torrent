@@ -8,7 +8,7 @@ import shutil
 
 from build import PROJECT, SourceError, acquire, digest, run
 from gui import build_gui, enable_gui
-from provenance import lock_identity, save_inventory, verify_engine, verify_locks
+from provenance import input_identity, save_inventory, verify_engine, verify_input_identity
 
 
 def copy_stripped(executable, destination, env, log):
@@ -18,13 +18,13 @@ def copy_stripped(executable, destination, env, log):
 
 def build_terminal(args):
     work = args.work_dir.resolve()
-    selected_locks = lock_identity()
+    selected_inputs = input_identity(work)
     engine_hash = verify_engine(work)
     arch = json.loads((work / "inputs.json").read_text()).get("arch", "x86_64")
     target = json.loads((work / "audit.json").read_text())["machine"]
     env = json.loads((work / "environment.json").read_text())
     prefix = work / "stage"
-    acquire(PROJECT / "sources.lock.json", work / "pristine", args.download_dir.resolve())
+    acquire(PROJECT / "upstream-sources.json", work / "pristine", args.download_dir.resolve())
     terminal = work / "terminal"
     if terminal.exists():
         raise SourceError("terminal work already exists; preserve it and select a fresh engine build")
@@ -53,12 +53,12 @@ def build_terminal(args):
             raise SourceError(f"client link map does not name the staged lib{name}.a")
     if "libcppunit.a" in map_text:
         raise SourceError("client link map includes test-only CppUnit")
-    verify_locks(selected_locks)
+    verify_input_identity(work, selected_inputs)
     verify_engine(work, allow_stage_additions=True)
     save_inventory(prefix, terminal / "stage-inventory.json")
     (artifacts / "build.json").write_text(json.dumps({
         "binary_sha256": digest(binary), "engine_archive_sha256": engine_hash,
-        **selected_locks,
+        **selected_inputs,
         "engine_inputs_sha256": digest(work / "inputs.json"),
         "engine_audit_sha256": digest(work / "audit.json"),
         "stage_inventory_sha256": digest(terminal / "stage-inventory.json"),

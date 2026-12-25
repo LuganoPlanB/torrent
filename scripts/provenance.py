@@ -40,22 +40,22 @@ def verify_inventory(root, manifest, allow_additions=False):
             raise SourceError(f"inventory content differs: {root / name}")
 
 
-def lock_identity():
-    return {"dependencies_lock_sha256": digest(PROJECT / "dependencies.lock.json"),
-            "sources_lock_sha256": digest(PROJECT / "sources.lock.json")}
+def input_identity(work):
+    return {"build_inputs_sha256": digest(work / "build-inputs.json"),
+            "upstream_sources_sha256": digest(PROJECT / "upstream-sources.json")}
 
 
-def verify_locks(record):
-    for name, expected in lock_identity().items():
+def verify_input_identity(work, record):
+    for name, expected in input_identity(work).items():
         if record.get(name) != expected:
             raise SourceError(f"build lock identity mismatch: {name}")
 
 
 def verify_engine(work, allow_stage_additions=False):
     inputs = json.loads((work / "inputs.json").read_text())
-    verify_locks(inputs)
-    lock = json.loads((PROJECT / "dependencies.lock.json").read_text())
-    sources = load_manifest(PROJECT / "sources.lock.json")
+    verify_input_identity(work, inputs)
+    lock = json.loads((work / "build-inputs.json").read_text())
+    sources = load_manifest(PROJECT / "upstream-sources.json")
     source_inputs = [{"name": f"{item['name']}-{item['revision']}.tar.gz",
                       "url": f"https://codeload.github.com/rakshasa/{item['name']}/tar.gz/{item['revision']}",
                       "sha256": item["archive_sha256"]} for item in sources]
@@ -108,7 +108,7 @@ def verify_terminal(work):
     engine_hash = verify_engine(work, allow_stage_additions=True)
     artifacts = work / "terminal/artifacts"
     record = json.loads((artifacts / "build.json").read_text())
-    verify_locks(record)
+    verify_input_identity(work, record)
     arch = json.loads((work / "inputs.json").read_text()).get("arch", "x86_64")
     expected = {"engine_archive_sha256": engine_hash,
                 "binary_sha256": digest(artifacts / f"planb-torrent-linux-{arch}"),

@@ -1,7 +1,5 @@
 """Offline contracts for the desktop's independent source boundary."""
-import importlib.util
 import io
-import json
 from pathlib import Path
 import sys
 import tarfile
@@ -14,17 +12,18 @@ import desktop
 
 
 class DesktopContracts(unittest.TestCase):
-    def test_pins_are_complete_and_do_not_change_terminal_lock(self):
-        sources = desktop.load_lock(PROJECT / "desktop/dependencies.lock.json")
-        self.assertEqual(set(sources), {"imgui", "imkit", "clay"})
-        terminal = json.loads((PROJECT / "dependencies.lock.json").read_text())
-        self.assertNotIn("imgui", json.dumps(terminal).lower())
+    SOURCES = {name: dict(repository=repo, revision="a" * 40, sha256="b" * 64)
+               for name, repo in desktop.REPOSITORIES.items()}
+
+    def test_incomplete_desktop_source_selection_is_rejected(self):
+        with self.assertRaisesRegex(desktop.SourceError, "invalid desktop source inventory"):
+            desktop.validate_sources({"imgui": self.SOURCES["imgui"]})
 
     def test_rejects_missing_offline_archive_and_releases_lock(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             with self.assertRaisesRegex(desktop.SourceError, "missing offline"):
-                desktop.acquire(root / "deps", root / "downloads", True)
+                desktop.acquire(root / "deps", root / "downloads", True, self.SOURCES)
             self.assertFalse((root / "deps").exists())
             self.assertFalse((root / "deps.acquire-lock").exists())
 
@@ -33,10 +32,10 @@ class DesktopContracts(unittest.TestCase):
             root = Path(temp)
             downloads = root / "downloads"
             downloads.mkdir()
-            source = desktop.load_lock(PROJECT / "desktop/dependencies.lock.json")["imgui"]
+            source = self.SOURCES["imgui"]
             (downloads / f"imgui-{source['revision']}.tar.gz").write_bytes(b"corrupt")
             with self.assertRaisesRegex(desktop.SourceError, "SHA-256 mismatch"):
-                desktop.acquire(root / "deps", downloads, True)
+                desktop.acquire(root / "deps", downloads, True, self.SOURCES)
             self.assertFalse((root / "deps").exists())
 
     def test_rejects_archive_escape(self):

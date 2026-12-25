@@ -50,8 +50,8 @@ def main():
     production_hash = digest(prefix / "lib/libtorrent.a")
     test_tree = check_dir / "tree"
     shutil.copytree(work / "sources/libtorrent", test_tree, symlinks=True)
-    lock = json.loads((PROJECT / "dependencies.lock.json").read_text())
-    source_lock = json.loads((PROJECT / "sources.lock.json").read_text())
+    lock = json.loads((PROJECT / "test-config.json").read_text())
+    source_lock = json.loads((PROJECT / "upstream-sources.json").read_text())
     revision = next(item["revision"] for item in source_lock["sources"] if item["name"] == "libtorrent")
     for item in lock["test_patches"]:
         patch = PROJECT / item["path"]

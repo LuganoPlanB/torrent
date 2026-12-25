@@ -224,8 +224,8 @@ def check(work, jobs):
     production_hash = digest(binary)
     test_tree = evidence / "test-tree"
     shutil.copytree(work / "terminal/rtorrent", test_tree, symlinks=True)
-    lock = json.loads((PROJECT / "dependencies.lock.json").read_text())
-    sources = json.loads((PROJECT / "sources.lock.json").read_text())
+    lock = json.loads((PROJECT / "test-config.json").read_text())
+    sources = json.loads((PROJECT / "upstream-sources.json").read_text())
     revision = next(item["revision"] for item in sources["sources"] if item["name"] == "rtorrent")
     for item in lock["terminal_test_patches"]:
         patch = PROJECT / item["path"]

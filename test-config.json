@@ -1,0 +1,34 @@
+{
+  "ci_tools": [
+    {
+      "name": "actionlint_1.7.7_linux_amd64.tar.gz",
+      "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz",
+      "sha256": "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757"
+    }
+  ],
+  "test_patches": [
+    {
+      "path": "patches/libtorrent-static-tests.patch",
+      "sha256": "75a20678cff0606690fc645e1dff777b4a2b461a7d71dbbb32e0538cb98a9e77",
+      "source_revision": "274bfa62234daa02dcf26d2663983e37bcf0e5fa",
+      "target": "test/data/test_file_list.cc",
+      "preimage_sha256": "b466f007dc9450188ed8f21a428e6359bd36fc4efbb2512984d202f3cd141806"
+    }
+  ],
+  "terminal_test_patches": [
+    {
+      "path": "patches/rtorrent-static-tests.patch",
+      "sha256": "4323394a3a819636ddbfe67ff2d91bdffe4e3e269f223f7e285abc607a3bc84e",
+      "source_revision": "28205997c576a9361154ac1c5392ceac7a0c4813",
+      "target": "test/src/test_session_storer.cc",
+      "preimage_sha256": "843471827513b9c7732340a6542321ab4a6f4739c4738067261bc0398fb8b212"
+    },
+    {
+      "path": "patches/rtorrent-static-rename-test.patch",
+      "sha256": "008ddb6c6dc108140714d39b8d4a3b75be7f9e3691350ffbb795896828d74361",
+      "source_revision": "28205997c576a9361154ac1c5392ceac7a0c4813",
+      "target": "test/src/test_session_manager.cc",
+      "preimage_sha256": "1ad8ce271119da93720d76345c534021cdaf97b6f404eb37beb938fce7343e4a"
+    }
+  ]
+}

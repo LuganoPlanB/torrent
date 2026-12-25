@@ -1,4 +1,5 @@
 """Link the native GUI against the SDK’s static SDL3 and X11 libraries."""
+import json
 from pathlib import Path
 import os
 import shlex
@@ -44,7 +45,8 @@ def graphics_archives(prefix, env, work):
 def build_gui(work, terminal, source, target, env, downloads, offline, jobs):
     logs = terminal / "logs/gui.log"
     desktop_deps = terminal / "desktop-sources"
-    acquire(desktop_deps, downloads, offline)
+    sources = json.loads((work / "build-inputs.json").read_text())["desktop_sources"]
+    acquire(desktop_deps, downloads, offline, sources)
     prefix = work / "sdk/dyne" / target
     graphics = graphics_archives(prefix, env, terminal)
     desktop_build = terminal / "desktop-build"
@@ -55,6 +57,8 @@ def build_gui(work, terminal, source, target, env, downloads, offline, jobs):
     run(["cmake", "--build", str(desktop_build), "--target", "combined", "--parallel", str(jobs)],
         terminal, env, logs)
     archives = ["libcombined.a", "libworkspace.a", "imkit/libimkit.a", "libhost_imgui.a"]
+    if (desktop_build / "imkit/libimkit_motion.a").is_file():
+        archives.append("imkit/libimkit_motion.a")
     archives.extend(os.path.relpath(path, desktop_build) for path in graphics)
     # Preserve the individual object members and one link-time symbol table.
     recipe = "CREATE librtorrent-gui.a\n" + "".join(f"ADDLIB {name}\n" for name in archives) + "SAVE\nEND\n"

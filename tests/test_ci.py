@@ -17,8 +17,12 @@ class CacheBoundaryContracts(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.args = SimpleNamespace(work_dir=self.root / "build", cache_dir=self.root / "cache",
-                                    cc=self.root / "cc", cxx=self.root / "cxx", bundle_dir=self.root / "bundle")
+                                    cc=self.root / "cc", cxx=self.root / "cxx", bundle_dir=self.root / "bundle",
+                                    download_dir=self.root / "downloads", offline=True)
         self.args.bundle_dir.mkdir()
+        self.args.download_dir.mkdir()
+        (self.args.download_dir / "build-inputs.json").write_text("{}")
+        (self.args.bundle_dir / "build-inputs.json").write_text("{}")
         binding = patch.object(ci, "key", return_value=("expected", {}))
         binding.start()
         self.addCleanup(binding.stop)

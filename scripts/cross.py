@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from build import PROJECT, SourceError, digest
-from provenance import lock_identity, verify_terminal
+from provenance import input_identity, verify_terminal
 
 # Dyne target -> QEMU user-mode driver, ELF class, e_machine.
 TARGETS = {
@@ -56,9 +56,9 @@ def export(work, arch, output, commit):
     shutil.copy2(binary, target)
     if digest(target) != record["binary_sha256"]:
         raise SourceError("cross binary changed during smoke test")
-    sdk = json.loads((PROJECT / "dependencies.lock.json").read_text())["cross_sdks"][arch]
+    sdk = json.loads((work / "build-inputs.json").read_text())["cross_sdks"][arch]
     receipt = dict(arch=arch, commit=commit, sdk=sdk, binary_sha256=digest(target),
-                   smoke=driver, engine_archive_sha256=record["engine_archive_sha256"], **lock_identity())
+                   smoke=driver, engine_archive_sha256=record["engine_archive_sha256"], **input_identity(work))
     (output / "receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
     print(f"PASS {arch} static ELF and {driver} help: {digest(target)}")
 

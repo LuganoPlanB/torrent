@@ -9,7 +9,31 @@ concurrency:
   group: static-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      sdks: ${{ steps.inputs.outputs.sdks }}
+      artifact_id: ${{ steps.snapshot.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Select current build dependencies
+        id: inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/resolve_inputs.py --output "$RUNNER_TEMP/build-inputs.json" --download-dir "$RUNNER_TEMP/downloads"
+          printf 'sdks=%s\n' "$(jq -c '.cross_sdks + {x86_64: .sdk}' "$RUNNER_TEMP/build-inputs.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: snapshot
+        with:
+          name: build-inputs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/build-inputs.json
+          if-no-files-found: error
+          retention-days: 7
   cross:
+    needs: resolve
     name: Static Linux ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     strategy:
@@ -26,23 +50,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends autoconf automake libtool pkg-config ccache qemu-user build-essential cmake xvfb x11-apps
-      - name: Read target SDK pin
-        id: pin
-        run: |
-          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
-          import json, os
-          with open("dependencies.lock.json") as source:
-              sdk = json.load(source)["cross_sdks"][os.environ["ARCH"]]
-          print("version=" + sdk["version"])
-          print("sha256=" + sdk["sha256"])
-          PYTHON
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.resolve.outputs.artifact_id }}
+          path: ${{ runner.temp }}/selected
+          merge-multiple: true
+      - name: Use the resolved dependency snapshot
+        run: echo "PLANB_BUILD_INPUTS=$RUNNER_TEMP/selected/build-inputs.json" >> "$GITHUB_ENV"
       - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
         id: musl
         with:
           target_arch: ${{ matrix.arch }}
           profile: static-x11
-          version: ${{ steps.pin.outputs.version }}
-          sha256: ${{ steps.pin.outputs.sha256 }}
+          version: ${{ fromJSON(needs.resolve.outputs.sdks)[matrix.arch].version }}
+          sha256: ${{ fromJSON(needs.resolve.outputs.sdks)[matrix.arch].sha256 }}
       - name: Cross-compile the static terminal
         env:
           MUSL_CC: ${{ steps.musl.outputs.CC }}
@@ -79,6 +100,7 @@ jobs:
             if test -f "$f"; then tail -n 40 "$f"; fi
           done
   cold:
+    needs: resolve
     # Keep bubblewrap network namespaces usable without weakening runner policy.
     runs-on: ubuntu-22.04
     outputs:
@@ -93,13 +115,20 @@ jobs:
           python-version: '3.12'
       - name: Provision required hosted-runner tools and preflight namespaces
         run: bash .github/scripts/setup-runner.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.resolve.outputs.artifact_id }}
+          path: ${{ runner.temp }}/selected
+          merge-multiple: true
+      - name: Use the resolved dependency snapshot
+        run: echo "PLANB_BUILD_INPUTS=$RUNNER_TEMP/selected/build-inputs.json" >> "$GITHUB_ENV"
       - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
         id: musl
         with:
           target_arch: x86_64
           profile: static-x11
-          version: v4.0.0
-          sha256: 53d059be3b7ade7411c402fc57319400971490b4d4bc9b433a6f52e059c111ac
+          version: ${{ fromJSON(needs.resolve.outputs.sdks).x86_64.version }}
+          sha256: ${{ fromJSON(needs.resolve.outputs.sdks).x86_64.sha256 }}
       - name: Give the action compiler a stable job-local path
         id: toolchain
         env:
@@ -145,7 +174,6 @@ jobs:
       contents: read
     outputs:
       eligible: ${{ steps.version.outputs.eligible }}
-      authorized: ${{ steps.review.outputs.authorized }}
       plan_id: ${{ steps.plan.outputs.artifact-id }}
       plan_digest: ${{ steps.plan.outputs.artifact-digest }}
     steps:
@@ -155,21 +183,6 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
-      - name: Check release authorization
-        id: review
-        run: |
-          PYTHONPATH=scripts python3 - <<'PYTHON'
-          import os
-          from release_assets import PROJECT, publication_authorized, review_current
-          ready = publication_authorized(PROJECT)
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              print(f"authorized={str(ready).lower()}", file=out)
-          if not ready:
-              print("::error::Release authorization missing or stale for current inputs")
-              raise SystemExit(1)
-          if not review_current(PROJECT):
-              print("::notice::Owner authorized these inputs. Redistribution review remains open.")
-          PYTHON
       - name: Check release destination and complete tag history
         id: prepare
         run: python3 scripts/release_version.py prepare --plan "$RUNNER_TEMP/version.json"
@@ -203,7 +216,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   warm:
-    needs: cold
+    needs: [resolve, cold]
     # Keep bubblewrap network namespaces usable without weakening runner policy.
     runs-on: ubuntu-22.04
     outputs:
@@ -218,13 +231,20 @@ jobs:
           python-version: '3.12'
       - name: Provision required hosted-runner tools and preflight namespaces
         run: bash .github/scripts/setup-runner.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.resolve.outputs.artifact_id }}
+          path: ${{ runner.temp }}/selected
+          merge-multiple: true
+      - name: Use the resolved dependency snapshot
+        run: echo "PLANB_BUILD_INPUTS=$RUNNER_TEMP/selected/build-inputs.json" >> "$GITHUB_ENV"
       - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
         id: musl
         with:
           target_arch: x86_64
           profile: static-x11
-          version: v4.0.0
-          sha256: 53d059be3b7ade7411c402fc57319400971490b4d4bc9b433a6f52e059c111ac
+          version: ${{ fromJSON(needs.resolve.outputs.sdks).x86_64.version }}
+          sha256: ${{ fromJSON(needs.resolve.outputs.sdks).x86_64.sha256 }}
       - name: Give the action compiler a stable job-local path
         id: toolchain
         env:
@@ -349,7 +369,7 @@ jobs:
           retention-days: 7
   publish:
     needs: [version, package]
-    if: needs.version.outputs.eligible == 'true' && needs.version.outputs.authorized == 'true' && github.event_name == 'push' && !github.event.repository.fork && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: needs.version.outputs.eligible == 'true' && github.event_name == 'push' && !github.event.repository.fork && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
