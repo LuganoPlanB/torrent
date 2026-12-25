@@ -293,8 +293,8 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           python3 scripts/release_assets.py package --rehearsal \
             --plan "$RUNNER_TEMP/fixture.json" --export-dir "$RUNNER_TEMP/verified" \
-            --cross-dir "$RUNNER_TEMP/cross-artifacts" --download-dir "$RUNNER_TEMP/sources" \
-            --runtime-dir "$RUNNER_TEMP/runtime-sources" --output "$RUNNER_TEMP/package"
+            --cross-dir "$RUNNER_TEMP/cross-artifacts" \
+            --output "$RUNNER_TEMP/package"
   package:
     needs: [version, warm]
     if: needs.version.outputs.eligible == 'true'
@@ -336,8 +336,8 @@ jobs:
         run: >-
           python3 scripts/release_assets.py package --export-dir "$RUNNER_TEMP/verified"
           --cross-dir "$RUNNER_TEMP/cross-artifacts"
-          --plan "$RUNNER_TEMP/release-plan/version.json" --download-dir "$RUNNER_TEMP/sources"
-          --runtime-dir "$RUNNER_TEMP/runtime-sources" --output "$RUNNER_TEMP/release-package"
+          --plan "$RUNNER_TEMP/release-plan/version.json"
+          --output "$RUNNER_TEMP/release-package"
           --artifact-id "$ARTIFACT_ID" --artifact-digest "$ARTIFACT_DIGEST"
           --plan-artifact-id "$PLAN_ID" --plan-artifact-digest "$PLAN_DIGEST"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -17,11 +17,10 @@ from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import cross
-from artifacts import BINARY, CLI, graphics_notices, verify_export
+from artifacts import BINARY, CLI, build_source_archives, graphics_notices, verify_export
 from client import verify_source as verify_cli_source
-from build import PROJECT, SourceError, digest, verified_archive
+from build import PROJECT, SourceError, digest
 from release_version import TAG, SHA, history, trusted
-from gui import source_inputs
 
 
 class ReleaseError(ValueError):
@@ -415,8 +414,7 @@ def stage_cross(project, directory, stage, plan):
     return receipts
 
 
-def package(project, exported, downloads, runtime_downloads, plan, output, identity, rehearsal=False,
-            offline=True, cross_dir=None):
+def package(project, exported, plan, output, identity, rehearsal=False, cross_dir=None):
     if output.exists():
         raise ReleaseError("package output already exists; preserve it")
     if not TAG.fullmatch(plan.get("version", "")) or not SHA.fullmatch(plan.get("commit", "")):
@@ -439,21 +437,12 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
         verify_project_source(project, exported, plan)
     with tempfile.TemporaryDirectory(prefix="release-package-", dir=output.parent) as temp:
         stage = Path(temp)
-        source = stage / "sources"
-        source.mkdir()
-        snapshots = stage / "snapshots"
-        snapshots.mkdir()
         dependency = json.loads((project / "dependencies.lock.json").read_text())
-        upstream = json.loads((project / "sources.lock.json").read_text())
         runtime = json.loads((project / "release-sources.lock.json").read_text())
-        inputs = [(item, downloads) for item in dependency["sources"] + dependency["terminal_sources"]]
-        inputs += [(dict(name=item["name"] + "-" + item["revision"] + ".tar.gz",
-                         url="https://codeload.github.com/rakshasa/" + item["name"] + "/tar.gz/" + item["revision"],
-                         sha256=item["archive_sha256"]), downloads) for item in upstream["sources"]]
-        inputs += [(item, runtime_downloads) for item in runtime["sources"]]
+        build_archives, desktop_archives = build_source_archives(project)
+        inputs = {**build_archives, **desktop_archives}
         sdk_notices = {}
         if (project / "desktop").is_dir():
-            inputs += [(item, downloads) for item in source_inputs(project)]
             for name, checksum in graphics_notices(project).items():
                 path = exported / "evidence/graphics" / name
                 data = path.read_bytes() if path.is_file() else None
@@ -479,15 +468,15 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
         source_name = "planb-torrent-" + plan["version"] + "-source.tar"
         with tarfile.open(stage / source_name, "w") as bundle:
             add_bytes(bundle, "project-source.tar", project_archive.read_bytes())
-            for item, directory in inputs:
-                if not offline:
-                    directory.mkdir(parents=True, exist_ok=True)
-                archive = verified_archive(item, directory, offline, snapshots)
-                add_bytes(bundle, "archives/" + item["name"], archive.read_bytes())
+            for filename, checksum in inputs.items():
+                archive = exported / "evidence/sources" / filename
+                if archive.is_symlink() or not archive.is_file() or digest(archive) != checksum:
+                    raise ReleaseError(f"missing or changed build source archive: {filename}")
+                add_bytes(bundle, "archives/" + filename, archive.read_bytes())
                 for name, data in notice_files(archive).items():
                     if name.startswith("/") or ".." in Path(name).parts:
                         raise ReleaseError("unsafe notice path")
-                    notices[item["name"] + "/" + name] = data
+                    notices[filename + "/" + name] = data
             for name in ("release-sources.lock.json", "redistribution-review.json"):
                 add_bytes(bundle, name, (project / name).read_bytes())
             for name, data in sorted(notices.items()):
@@ -515,7 +504,7 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
             rehearsal=rehearsal, ci_artifact=identity, export_manifest_sha256=digest(exported / "manifest.json"),
             binary_sha256=digest(stage / BINARY), build=json.loads((exported / "build.json").read_text()),
             checks=summary, project_source_sha256=digest(project_archive), source_inputs=binding(project),
-            source_archives={item["name"]: item["sha256"] for item, _ in inputs},
+            source_archives=inputs,
             notices=sorted(notices), cross_targets=receipts,
             redistribution=json.loads((project / "redistribution-review.json").read_text()))
         (stage / "provenance.json").write_bytes(canonical(provenance))
@@ -671,11 +660,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     pack = sub.add_parser("package")
-    for name in ("export-dir", "download-dir", "runtime-dir", "plan", "output"):
+    for name in ("export-dir", "plan", "output"):
         pack.add_argument("--" + name, type=Path, required=True)
     pack.add_argument("--cross-dir", type=Path)
     pack.add_argument("--rehearsal", action="store_true")
-    pack.add_argument("--offline", action="store_true")
     pack.add_argument("--artifact-id")
     pack.add_argument("--artifact-digest")
     pack.add_argument("--plan-artifact-id")
@@ -708,8 +696,7 @@ def main():
                     raise ReleaseError("cross artifacts required")
                 identity["cross"] = cross_identities(api, args.cross_dir, plan, os.environ)
         if args.command == "package":
-            result = package(PROJECT, args.export_dir, args.download_dir, args.runtime_dir, plan,
-                             args.output, identity, args.rehearsal, args.offline, args.cross_dir)
+            result = package(PROJECT, args.export_dir, plan, args.output, identity, args.rehearsal, args.cross_dir)
         else:
             artifact_identity(api, args.artifact_id, args.artifact_digest, plan, os.environ)
             verify_downloaded_artifact(api, args.artifact_id, args.artifact_digest, args.package, release_package=True)

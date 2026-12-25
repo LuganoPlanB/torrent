@@ -89,8 +89,9 @@ installer lives in the repository root.
 
 The CI source tar contains the exact tested project source
 archive, both complete upstream source archives, the dependencies built from
-source (including test-only CppUnit), Dear ImGui, ImKit, Clay, GCC runtime sources and the selected
-SDK build recipe with its patches. Project source carries the build/install
+source (including test-only CppUnit), and Dear ImGui, ImKit and Clay.
+The warm build exports these archives with its tested binaries. Packaging uses
+that export and fetches no upstream sources. Project source carries the build/install
 scripts, locks and explicit test patches. No SDK binary archive or unrelated
 SDK libraries are redistributed. Source archives preserve all per-file notices;
 the bundle also collects COPYING/LICENSE/COPYRIGHT texts and embedded udns,
@@ -108,7 +109,7 @@ Dyne supplies the prebuilt musl runtime for all four targets. Packaging
 neither fetches nor bundles a separate musl source archive. It verifies
 [the musl 1.2.6 copyright notice](../notices/musl-COPYRIGHT) against
 `release-sources.lock.json` and includes it in `NOTICES.txt` and the bundle.
-The lock retains GCC 16.2.0 sources and the Dyne SDK build recipe at
+The lock references GCC 16.2.0 sources and the Dyne SDK build recipe at
 `ce461396eebd0fff7dca42a7bef6a3143fbffd09` for toolchain provenance.
 
 The owner authorized binary publication on `LuganoPlanB/torrent` main for
@@ -188,12 +189,11 @@ For a real-binary local rehearsal, create a fixture version plan with
 default branch and comparison tags. Then run:
 
 ```sh
-python3 scripts/release_assets.py package --export-dir /verified/warm/export --download-dir /verified/archives --runtime-dir /verified/runtime-sources --plan /task/fixture-plan.json --output /task/package --rehearsal --offline
+python3 scripts/release_assets.py package --export-dir /verified/warm/export --plan /task/fixture-plan.json --output /task/package --rehearsal
 python3 scripts/rehearse-release.py --package /task/package --plan /task/fixture-plan.json --work-dir /task/rehearsal --terminal-work-dir /verified/warm --expected-binary-sha256 VERIFIED_BINARY_SHA256
 ```
 
-The first command requires every source archive in the selected directories;
-omit `--offline` only for authorized HTTPS acquisition of missing locked inputs.
+The first command uses the source archives in the warm export.
 Rehearsal packages are marked and cannot enter the production publisher. The
 second command persists a local draft, injects an interrupted upload, resumes,
 checks a mutation-free retry, verifies the published fixture binaries and runs the
