@@ -170,7 +170,7 @@ def changed_input(work, cache, logs, jobs, checks):
         runtime = probe / "runtime"
         runtime.mkdir()
         with (probe / "runtime.log").open("w") as output, redirect_stdout(output):
-            checker.runtime_checks(work, variant, runtime)
+            checker.runtime_checks(variant, runtime)
         report = dict(before=before, after=after, changed_source_sha256=digest(main), variant_sha256=digest(variant),
                       actual_misses=after["cache_miss"] - before.get("cache_miss", 0), marker="planb_cache_probe")
     finally:

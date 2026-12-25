@@ -19,8 +19,8 @@ builds, session data and captures in private directories outside the checkout.
   choices. `scripts/acquire.py` verifies both archives against `sources.lock.json`
   and publishes the pair together. Keep the verified trees pristine. Investigate
   a digest mismatch against the pinned Git objects before changing a lock.
-- `scripts/build.py` builds the target dependencies and **rakshasa/libtorrent**
-  from source. `scripts/terminal.py` links rTorrent against the staged archives.
+- `scripts/build.py` stages libraries from the pinned Dyne SDK and builds
+  **rakshasa/libtorrent** from source. `scripts/terminal.py` links rTorrent against the staged archives.
   Keep host tools separate from target headers and libraries. The patches in
   `patches/` apply to disposable upstream test builds only.
 - [Static build guide](docs/static-build.md) covers the musl SDK, dependency

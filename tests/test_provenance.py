@@ -39,7 +39,7 @@ class ProvenanceContracts(unittest.TestCase):
             sources.append(dict(name=name, repository=f"https://github.com/rakshasa/{name}", revision=revision,
                                 tree="a" * 40, archive_sha256=item["sha256"]))
             source_inputs.append(item)
-        self.json(self.project / "dependencies.lock.json", dict(sdk=sdk, sources=[dependency], terminal_sources=[]))
+        self.json(self.project / "dependencies.lock.json", dict(sdk=sdk, test_sources=[dependency]))
         self.json(self.project / "sources.lock.json", dict(version=1, patches=[], sources=sources))
         self.json(self.work / "environment.json", dict(CXX="recorded wrapper"))
         self.json(self.work / "toolchain.json", dict(root=str(self.work / "sdk/dyne/gcc-musl")))

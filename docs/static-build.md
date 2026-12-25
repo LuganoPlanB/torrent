@@ -25,8 +25,8 @@ The upstream data-test source defines three link-only stubs that collide with
 the real static engine definitions. `check-engine.py` makes a separate test
 tree and applies `patches/libtorrent-static-tests.patch`, removing only those
 stubs. The lock binds the patch digest, source revision and exact file preimage.
-Tests use the real engine definitions. Production sources and the installed
-`libtorrent.a` remain untouched; the checker records its unchanged digest.
+Tests use the real engine definitions. The production build and the installed
+`libtorrent.a` remain untouched by the test patch; the checker records its unchanged digest.
 The test command also requires `patch`. Acquisition still selects no patches;
 this adjustment applies only to the disposable test copy after acquisition.
 
@@ -36,12 +36,12 @@ bytes acquired over HTTPS from the named upstream servers; these pins supply
 repeatability and tamper detection, not an independent upstream signature.
 The verified SDK reports GCC 16.2.0; its bundled README's older component
 versions are stale. Build evidence records actual compiler/linker versions.
-The GUI uses the SDK’s static SDL3 and X11 client libraries. The terminal build
-builds zlib 1.3.1, LibreSSL 4.1.0, curl 8.15.0 and test-only CppUnit 1.15.1 from
-source. LibreSSL supplies libcrypto and TLS. curl uses zlib and LibreSSL; SSH,
-IDN, PSL, Brotli, Zstd and HTTP/2/3 are unselected. The dependency sources and
-licenses remain in the work tree. Redistribution clearance remains a release
-gate in [foundation.md](foundation.md).
+The verified SDK supplies the static zlib-compatible zlib-ng 2.3.3, LibreSSL
+4.4.0, curl 8.23.0, libssh2 1.11.1, and ncurses 6.6. curl uses zlib, LibreSSL
+and libssh2. The GUI continues to use the SDK’s static SDL3 and X11 client
+libraries. The x86_64 build downloads and compiles CppUnit 1.15.1 for the
+upstream test executables because the SDK does not include it. CppUnit is
+excluded from the production link, cross builds and packaged source archives.
 
 The actual repository is **dyne/musl-action**. Its action display name is
 **setup-musl-toolchain**, and its metadata filename is **action.yaml**;
@@ -82,18 +82,15 @@ python3 scripts/terminal.py --work-dir /absolute/workspace/build-cold --download
 python3 scripts/check-terminal.py --work-dir /absolute/workspace/build-cold
 ```
 
-The recipe builds pinned ncurses 6.5 (wide characters, static ncursesw/tinfow,
-no C++ binding libraries), then the pinned rTorrent with its built-in command
-language. GNU C17 is selected for ncurses because its C23 bool detection
-otherwise produces headers incompatible with C++ on GCC 16. Lua, XMLRPC and
-systemd remain unselected. The upstream executable
+The recipe links the SDK's wide-character ncurses with built-in terminfo
+support. Lua, XMLRPC and systemd remain unselected. The upstream executable
 keeps its version/help and configuration behavior; the output filename is
 `terminal/artifacts/planb-torrent-linux-x86_64`. Its build record, SHA-256 and
 link map are alongside it. The map must name the staged `libtorrent.a`; final
 link flags require static libc, libstdc++ and libgcc. No host shared library is
 included. The engine archive's digest is unchanged by the terminal build.
 
-The checker needs host readelf, gcc, tic and unprivileged bubblewrap namespaces.
+The checker needs host readelf, gcc, infocmp, tic and unprivileged bubblewrap namespaces.
 It checks ELF x86_64, absent INTERP/NEEDED/dynamic section and rejects a compiled
 host dynamic control. It then copies only the executable and a terminfo entry
 into a new root, adds local fixture data/configuration and runs help plus a
@@ -112,25 +109,19 @@ preserving injected failures and held-rename synchronization. Their digests,
 source revisions and file preimages are locked. The patches apply only in a
 separate test tree; production sources and executable remain unchanged.
 
-Terminfo is runtime data, not a shared library. The fixture uses `TERM=xterm`
-and host tic to compile only that entry from the pinned ncurses source.
-For other terminals, provide compatible entries under `/usr/share/terminfo`
-or select `TERMINFO`/`TERMINFO_DIRS` as supported by ncurses. TLS connections
-need a trusted CA bundle at `/etc/ssl/cert.pem` (or an explicit curl/rTorrent
-CA configuration). The local smoke test uses no TLS and includes no CA file.
-LibreSSL is configured with runtime `OPENSSLDIR=/etc/planb-torrent/ssl`, including
-its optional `openssl.cnf`, `cert.pem`, `certs`, `private` and `ct_log_list.cnf`
-defaults. This separate configuration location avoids consuming a host's
-incompatible OpenSSL 3 provider configuration. curl's CA bundle remains
-explicitly `/etc/ssl/cert.pem`. LibreSSL's install uses
-a private `DESTDIR`; the installed prefix and SSL data are copied into the
-build's stage, with no installation under the host's `/etc/ssl`. The production
-ELF checker verifies these loadable-data paths and rejects staging paths.
-The checker exercises ordinary help and real PTY torrent startup both in an
-empty root and with a standard OpenSSL 3 provider configuration present at
-`/etc/ssl/openssl.cnf`. Both use an isolated HOME, a cleared environment and
-an isolated network namespace. No test-only TLS configuration override is used.
-Any configuration supplied under `/etc/planb-torrent/ssl` must be LibreSSL-compatible.
+Terminfo is runtime data. The fixture uses host `infocmp` and `tic` to copy
+only the `xterm` entry into the isolated root. For other terminals, provide
+compatible entries under `/usr/share/terminfo` or select
+`TERMINFO`/`TERMINFO_DIRS` as supported by ncurses.
+
+The SDK's curl has no compiled CA bundle. The libtorrent build sets
+`/etc/ssl/cert.pem` as its default trust bundle. Use
+`network.http.cacert.set` to select a different system bundle. The pinned
+LibreSSL retains its SDK build-time `OPENSSLDIR`. No CA data or LibreSSL
+configuration is copied from the SDK to the application. The checker allows
+the known SDK paths in the executable and rejects local staging paths. It
+runs help and a trackerless PTY session both in an empty root and with an
+OpenSSL 3 provider configuration at `/etc/ssl/openssl.cnf`.
 DNS or proxy use may need resolver/hosts configuration; none is needed for
 this local trackerless fixture. A complete distribution must supply the
 appropriate runtime data and corresponding license notices.
@@ -173,7 +164,7 @@ archives. Its SHA-256 is checked before use; missing or changed bytes fail
 before builds and never trigger a download. Online mode can fill that cache.
 
 Both hosted Ubuntu jobs explicitly install their required build tools,
-ccache, bubblewrap and ncurses-bin (tic). The setup script rejects local and
+ccache, bubblewrap and ncurses-bin (infocmp and tic). The setup script rejects local and
 self-hosted execution. It then tests unprivileged user/network/PID namespaces
 and PTY allocation. Security controls are not disabled if this preflight fails.
 No package setup is performed by the local cumulative command.

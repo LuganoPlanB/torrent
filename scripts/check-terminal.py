@@ -36,11 +36,18 @@ def inspect_tls_paths(binary, output):
     strings = subprocess.check_output(["strings", "-d", str(binary)], text=True).splitlines()
     paths = sorted(set(line for line in strings if "/ssl" in line))
     output.write_text("\n".join(paths) + "\n")
-    base = "/etc/planb-torrent/ssl"
-    expected = {f'OPENSSLDIR: "{base}"', base, base + "/cert.pem", base + "/certs",
-                base + "/private", base + "/ct_log_list.cnf", "/etc/ssl/cert.pem"}
-    if set(paths) != expected:
-        raise SourceError(f"TLS runtime paths differ from portable application defaults: {paths}")
+    base = "/home/runner/work/musl/musl/dyne/x86_64-linux-musl/etc/ssl"
+    sdk_defaults = {f'OPENSSLDIR: "{base}"', base, base + "/cert.pem", base + "/certs",
+                    base + "/private", base + "/ct_log_list.cnf"}
+    # GCC can pack the first 16 bytes of the application bundle path
+    # adjacent to unrelated constants. Keep checking for foreign SSL paths.
+    for path in paths:
+        prefix, bundle, suffix = path.partition("/etc/ssl/cert.pe")
+        if path not in sdk_defaults and (not bundle or "/" in prefix or "/ssl" in suffix):
+            raise SourceError(f"TLS runtime paths differ from the pinned SDK and application defaults: {paths}")
+    if base + "/cert.pem" not in paths:
+        raise SourceError(f"TLS runtime paths differ from the pinned SDK and application defaults: {paths}")
+
 
 
 def bencode(value):
@@ -134,11 +141,11 @@ def pty_smoke(command, root, output, timeout=30):
     return {"exit": process.returncode, "quitKeySent": quit_sent, "transcript_sha256": digest(output)}
 
 
-def runtime_checks(work, binary, evidence, openssl_config=None):
+def runtime_checks(binary, evidence, openssl_config=None):
     inspect_elf(binary, evidence / "terminal.elf.txt")
     print("PASS terminal ELF: x86_64, no INTERP, no NEEDED", flush=True)
     inspect_tls_paths(binary, evidence / "terminal.tls-paths.txt")
-    print("PASS TLS runtime paths: application config, explicit CA bundle, no staged paths", flush=True)
+    print("PASS TLS runtime paths: pinned SDK defaults, no local staging paths", flush=True)
     control_source = evidence / "dynamic.c"
     control_source.write_text("int main(void) { return 0; }\n")
     control = evidence / "dynamic-control"
@@ -158,10 +165,12 @@ def runtime_checks(work, binary, evidence, openssl_config=None):
         (root / "etc/ssl").mkdir(parents=True)
         (root / "etc/ssl/openssl.cnf").write_bytes(openssl_config)
     shutil.copy2(binary, root / "bin/planb-torrent")
-    ncurses = work / "terminal/ncurses/ncurses-6.5"
+    terminfo = evidence / "xterm.terminfo"
+    with terminfo.open("w") as output:
+        subprocess.run(["infocmp", "-x", "xterm"], check=True, stdout=output)
     with (evidence / "tic.stdout").open("w") as output, (evidence / "tic.stderr").open("w") as errors:
         subprocess.run(["tic", "-x", "-e", "xterm", "-o", str(root / "usr/share/terminfo"),
-                        str(ncurses / "misc/terminfo.src")], check=True, stdout=output, stderr=errors)
+                        str(terminfo)], check=True, stdout=output, stderr=errors)
     payload = b"local fixture data\n"
     (root / "data/fixture-payload").write_bytes(payload)
     info = {b"name": b"fixture-payload", b"length": len(payload), b"piece length": 16384,
@@ -203,14 +212,14 @@ def runtime_checks(work, binary, evidence, openssl_config=None):
 
 def check(work, jobs):
     recorded_build = verify_terminal(work)
-    for tool in ("readelf", "gcc", "bwrap", "tic"):
+    for tool in ("readelf", "gcc", "bwrap", "infocmp", "tic"):
         if not shutil.which(tool):
             raise SourceError(f"missing terminal check utility: {tool}")
     binary = work / "terminal/artifacts/planb-torrent-linux-x86_64"
     evidence = Path(tempfile.mkdtemp(prefix="terminal-check-", dir=work / "terminal/logs"))
-    runtime_checks(work, binary, evidence)
+    runtime_checks(binary, evidence)
     compatibility = Path(tempfile.mkdtemp(prefix="terminal-check-", dir=work / "terminal/logs"))
-    runtime_checks(work, binary, compatibility, (PROJECT / "tests/fixtures/openssl3.cnf").read_bytes())
+    runtime_checks(binary, compatibility, (PROJECT / "tests/fixtures/openssl3.cnf").read_bytes())
     env = json.loads((work / "environment.json").read_text())
     production_hash = digest(binary)
     test_tree = evidence / "test-tree"

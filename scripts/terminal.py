@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Extend a verified engine build with ncurses and the pinned terminal client."""
+"""Extend a verified engine build with the pinned terminal client."""
 
 import argparse
 import json
 from pathlib import Path
 import shutil
 
-from build import PROJECT, SourceError, acquire, digest, run, unpack, verified_archive
+from build import PROJECT, SourceError, acquire, digest, run
 from gui import build_gui, enable_gui
 from provenance import lock_identity, save_inventory, verify_engine, verify_locks
 
@@ -31,24 +31,6 @@ def build_terminal(args):
     terminal.mkdir()
     logs = terminal / "logs"
     logs.mkdir()
-    archives = terminal / "archives"
-    archives.mkdir()
-    lock = json.loads((PROJECT / "dependencies.lock.json").read_text())
-    item, = lock["terminal_sources"]
-    archive = verified_archive(item, args.download_dir.resolve(), args.offline, archives)
-    ncurses = unpack(archive, terminal / "ncurses")
-    flags = [f"--host={target}", f"--prefix={prefix}", "--without-shared", "--with-normal",
-             "--without-debug", "--without-ada", "--without-cxx-binding", "--enable-widec",
-             "--enable-pc-files", f"--with-pkg-config-libdir={prefix}/lib/pkgconfig",
-             "--with-termlib", "--enable-overwrite", "--without-progs", "--without-tests",
-             "--disable-db-install", "--with-default-terminfo-dir=/usr/share/terminfo",
-             "--with-terminfo-dirs=/usr/share/terminfo"]
-    # ncurses 6.5 predates C23 bool. GCC 16's C23 default makes its configure
-    # probe generate a bool macro that breaks C++ <future>; use GNU C17.
-    ncurses_env = dict(env, CFLAGS=env["CFLAGS"] + " -std=gnu17")
-    run([str(ncurses / "configure"), *flags], ncurses, ncurses_env, logs / "ncurses.log")
-    run(["make", f"-j{args.jobs}"], ncurses, ncurses_env, logs / "ncurses.log")
-    run(["make", "install"], ncurses, ncurses_env, logs / "ncurses.log")
     source = terminal / "rtorrent"
     shutil.copytree(work / "pristine/rtorrent", source)
     artifacts = terminal / "artifacts"
@@ -57,7 +39,7 @@ def build_terminal(args):
     enable_gui(source, gui_archive)
     run(["autoreconf", "-fiv"], source, env, logs / "rtorrent.log")
     run([str(source / "configure"), f"--host={target}", f"--prefix={prefix}",
-         "--enable-static", "--disable-shared", "--disable-execinfo"], source, env, logs / "rtorrent.log")
+         "--enable-static", "--disable-shared", "--disable-execinfo", "--with-ncursesw"], source, env, logs / "rtorrent.log")
     build_gui(work, terminal, source, target, env, args.download_dir.resolve(), args.offline, args.jobs)
     link_flags = env["LDFLAGS"] + " -Wl,-Map=" + str(artifacts / "planb-torrent.map")
     run(["make", f"-j{args.jobs}", "V=1", "LDFLAGS=" + link_flags], source, env, logs / "rtorrent.log")
@@ -66,8 +48,11 @@ def build_terminal(args):
     if digest(prefix / "lib/libtorrent.a") != engine_hash:
         raise SourceError("terminal build changed the verified engine archive")
     map_text = (artifacts / "planb-torrent.map").read_text()
-    if str(prefix / "lib/libtorrent.a") not in map_text:
-        raise SourceError("client link map does not name the staged engine archive")
+    for name in ("torrent", "ncursesw", "curl", "ssl", "crypto", "z"):
+        if str(prefix / f"lib/lib{name}.a") not in map_text:
+            raise SourceError(f"client link map does not name the staged lib{name}.a")
+    if "libcppunit.a" in map_text:
+        raise SourceError("client link map includes test-only CppUnit")
     verify_locks(selected_locks)
     verify_engine(work, allow_stage_additions=True)
     save_inventory(prefix, terminal / "stage-inventory.json")
@@ -78,8 +63,7 @@ def build_terminal(args):
         "engine_audit_sha256": digest(work / "audit.json"),
         "stage_inventory_sha256": digest(terminal / "stage-inventory.json"),
         "link_map_sha256": digest(artifacts / "planb-torrent.map"),
-        "ncurses_archive": item, "link_flags": link_flags,
-        "ncurses_cflags": ncurses_env["CFLAGS"],
+        "link_flags": link_flags,
         "compiler_version": run([env["CXX"], "--version"], source, env),
         "linker_version": run([str(Path(env["AR"]).with_name(f"{target}-ld")), "--version"], source, env),
         "ncurses_flags": run([env["PKG_CONFIG"], "--libs", "ncursesw"], source, env),

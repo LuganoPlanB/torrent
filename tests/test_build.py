@@ -50,21 +50,11 @@ class BuildContracts(unittest.TestCase):
         curl.assert_called_once()
         self.assertEqual(list(self.root.iterdir()), [])
 
-    def test_libressl_absolute_ssl_install_stays_in_destdir(self):
-        source = self.root / "source"
-        source.mkdir()
-        prefix = self.root / "stage"
-        prefix.mkdir()
-        (source / "Makefile").write_text(
-            "install:\n"
-            f"\tmkdir -p $(DESTDIR){prefix}/lib $(DESTDIR)/etc/planb-torrent/ssl/certs\n"
-            f"\tprintf archive > $(DESTDIR){prefix}/lib/libcrypto.a\n"
-            "\tprintf data > $(DESTDIR)/etc/planb-torrent/ssl/cert.pem\n")
-        build.install_libressl(source, prefix, dict(os.environ), self.root / "install.log")
-        self.assertEqual((prefix / "lib/libcrypto.a").read_text(), "archive")
-        self.assertEqual((prefix / "etc/planb-torrent/ssl/cert.pem").read_text(), "data")
-        self.assertTrue((source / "install-root/etc/planb-torrent/ssl/certs").is_dir())
-        self.assertIn(f"DESTDIR={source}/install-root", (self.root / "install.log").read_text())
+    def test_missing_sdk_dependency_fails_without_fallback(self):
+        sdk = self.root / "sdk"
+        sdk.mkdir()
+        with self.assertRaisesRegex(build.SourceError, "missing or out-of-tree SDK dependency: .*libz.a"):
+            build.stage_sdk_dependencies(sdk, self.root / "stage", "6.6")
 
     def test_tampered_archive_fails_before_extraction(self):
         (self.root / "required.tar.gz").write_bytes(b"altered")
