@@ -21,11 +21,8 @@ INVENTORIES = {"inputs.json", "audit.json", "environment.json", "toolchain.json"
 
 def build_source_archives(project):
     """Return the archive names and checksums for the two build caches."""
-    dependencies = json.loads((project / "dependencies.lock.json").read_text())
     upstream = json.loads((project / "sources.lock.json").read_text())["sources"]
-    build = {item["name"]: item["sha256"]
-             for item in dependencies["sources"] + dependencies["terminal_sources"]}
-    build.update({f"{item['name']}-{item['revision']}.tar.gz": item["archive_sha256"] for item in upstream})
+    build = {f"{item['name']}-{item['revision']}.tar.gz": item["archive_sha256"] for item in upstream}
     desktop_lock = project / "desktop/dependencies.lock.json"
     desktop = {f"{name}-{item['revision']}.tar.gz": item["sha256"]
                for name, item in load_lock(desktop_lock).items()} if desktop_lock.is_file() else {}

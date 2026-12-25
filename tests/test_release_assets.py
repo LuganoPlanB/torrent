@@ -44,7 +44,7 @@ class ReleaseContracts(unittest.TestCase):
             item = self.archive(component + "-" + "1" * 40 + ".tar.gz")
             sources.append(dict(name=component, revision="1"*40, archive_sha256=item["sha256"]))
         self.json(self.project / "sources.lock.json", dict(sources=sources))
-        self.json(self.project / "dependencies.lock.json", dict(sources=[self.archive("dependency.tar.gz")], terminal_sources=[]))
+        self.json(self.project / "dependencies.lock.json", dict(test_sources=[self.archive("dependency.tar.gz")]))
         notice = self.project / "notices/musl-COPYRIGHT"
         notice.parent.mkdir()
         shutil.copyfile(PROJECT / "notices/musl-COPYRIGHT", notice)
@@ -160,8 +160,9 @@ class ReleaseContracts(unittest.TestCase):
         self.assertEqual((self.output / artifacts.BINARY).read_bytes(), (self.export / artifacts.BINARY).read_bytes())
         provenance = json.loads((self.output / "provenance.json").read_text())
         self.assertTrue(provenance["rehearsal"])
-        self.assertEqual(len(provenance["source_archives"]), 3)
-        self.assertEqual(len(provenance["notices"]), 4)
+        self.assertEqual(len(provenance["source_archives"]), 2)
+        self.assertNotIn("dependency.tar.gz", provenance["source_archives"])
+        self.assertEqual(len(provenance["notices"]), 3)
         self.assertEqual(len(manifest["assets"]), 9)
         self.assertIn("PROJECT_REPOSITORY='fixture/planb'", (self.output / "install.sh").read_text())
 
@@ -304,7 +305,8 @@ class ReleaseContracts(unittest.TestCase):
             release.cross.inspect(binary, "arm_64")
 
     def test_missing_source_stops_before_output(self):
-        (self.export / "evidence/sources/dependency.tar.gz").unlink()
+        build, _ = artifacts.build_source_archives(self.project)
+        (self.export / "evidence/sources" / next(iter(build))).unlink()
         artifacts.write_manifest(self.export)
         with self.assertRaisesRegex(release.ReleaseError, "missing or changed build source archive"):
             self.package()

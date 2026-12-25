@@ -88,8 +88,9 @@ provenance, the installer fixture and the CLI for verification. The source
 installer lives in the repository root.
 
 The CI source tar contains the exact tested project source
-archive, both complete upstream source archives, the dependencies built from
-source (including test-only CppUnit), and Dear ImGui, ImKit and Clay.
+archive, both complete upstream source archives, and Dear ImGui, ImKit and Clay. CppUnit is referenced by the test
+dependency lock. The SDK supplies zlib-ng, LibreSSL, curl, libssh2 and ncurses.
+Their source archives are excluded from Torrent’s bundle.
 The warm build exports these archives with its tested binaries. Packaging uses
 that export and fetches no upstream sources. Project source carries the build/install
 scripts, locks and explicit test patches. No SDK binary archive or unrelated

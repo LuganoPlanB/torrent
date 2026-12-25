@@ -80,6 +80,9 @@ else:
     with (args.work_dir/"install.log").open("w") as log:
         subprocess.run(["sh", str(args.package / "install.sh")],env=env,cwd=args.work_dir,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
     installed=home/".local/bin/planb-torrent"
+    tested = args.terminal_work_dir / "terminal/artifacts/planb-torrent-linux-x86_64"
+    if digest(tested) != args.expected_binary_sha256:
+        raise ReleaseError("terminal work directory does not contain the expected binary")
     if digest(installed) != args.expected_binary_sha256 or digest(installed) != manifest["assets"][installed.name+"-linux-x86_64"]["sha256"]:
         raise ReleaseError("installed bytes differ from the verified binary")
     env["PATH"]=str(installed.parent)+os.pathsep+env["PATH"]
@@ -90,7 +93,7 @@ else:
     spec.loader.exec_module(checker)
     runtime=args.work_dir/"installed-runtime"
     runtime.mkdir()
-    checker.runtime_checks(args.terminal_work_dir,installed,runtime)
+    checker.runtime_checks(installed, runtime)
     installed_cli = installed.parent / CLI
     shutil.copyfile(args.package / CLI, installed_cli)
     if digest(installed_cli) != manifest["assets"][CLI]["sha256"]:

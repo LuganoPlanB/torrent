@@ -63,13 +63,13 @@ def verify_engine(work, allow_stage_additions=False):
     sdk = lock["sdk"] if arch == "x86_64" else lock.get("cross_sdks", {}).get(arch)
     if not sdk:
         raise SourceError("unknown SDK architecture")
-    required = {item["name"]: item for item in [sdk, *lock["sources"], *source_inputs]}
-    optional = {item["name"]: item for item in lock["terminal_sources"]}
+    test_sources = lock["test_sources"] if arch == "x86_64" else []
+    required = {item["name"]: item for item in [sdk, *test_sources, *source_inputs]}
     recorded = {item["name"]: item for item in inputs["inputs"]}
-    if len(recorded) != len(inputs["inputs"]) or not required.keys() <= recorded.keys():
+    if len(recorded) != len(inputs["inputs"]) or required.keys() != recorded.keys():
         raise SourceError("engine input set differs from current locks")
     for name, item in recorded.items():
-        if item != required.get(name, optional.get(name)):
+        if item != required[name]:
             raise SourceError(f"engine input pin mismatch: {name}")
         archive = work / "archives" / name
         if archive.is_symlink() or not archive.is_file() or digest(archive) != item["sha256"]:

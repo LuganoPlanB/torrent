@@ -83,15 +83,31 @@ def unpack(archive, destination):
     return entries[0]
 
 
-def install_libressl(source, prefix, env, log):
-    # OPENSSLDIR is a runtime path. DESTDIR keeps its absolute configuration
-    # installation separate from the host, alongside the configured prefix.
-    destination = source / "install-root"
-    destination.mkdir()
-    run(["make", "install", f"DESTDIR={destination}"], source, env, log)
-    shutil.copytree(destination / prefix.relative_to("/"), prefix, dirs_exist_ok=True, symlinks=True)
-    shutil.copytree(destination / "etc/planb-torrent/ssl", prefix / "etc/planb-torrent/ssl",
-                    dirs_exist_ok=True, symlinks=True)
+def stage_sdk_dependencies(sdk, prefix, ncurses_version):
+    libraries = ["z", "ssl", "crypto", "curl", "ssh2", "ncursesw"]
+    modules = ["zlib", "openssl", "libssl", "libcrypto", "libcurl", "libssh2"]
+    headers = ["zlib.h", "zconf.h", "zlib_name_mangling.h", "openssl", "curl",
+               "libssh2.h", "libssh2_publickey.h", "libssh2_sftp.h", "ncursesw"]
+    (prefix / "lib/pkgconfig").mkdir(parents=True)
+    (prefix / "include").mkdir()
+    paths = ([f"lib/lib{name}.a" for name in libraries] +
+             [f"lib/pkgconfig/{name}.pc" for name in modules] +
+             [f"include/{name}" for name in headers])
+    for name in paths:
+        source = sdk / name
+        if not source.exists() or sdk.resolve() not in source.resolve().parents:
+            raise SourceError(f"missing or out-of-tree SDK dependency: {source}")
+        if source.is_dir():
+            shutil.copytree(source, prefix / name)
+        else:
+            shutil.copy2(source, prefix / name)
+    # The SDK ships wide-character curses with terminfo built in and
+    # without pkg-config metadata. Point Autoconf at the staged copy.
+    (prefix / "lib/pkgconfig/ncursesw.pc").write_text(
+        "prefix=${pcfiledir}/../..\n"
+        "Name: ncursesw\nDescription: Dyne SDK wide-character curses\n"
+        f"Version: {ncurses_version}\n"
+        "Libs: -L${prefix}/lib -lncursesw\nCflags: -I${prefix}/include/ncursesw\n")
 
 
 def compiler_wrapper(path, compiler, cache):
@@ -217,9 +233,8 @@ def build(args):
     source_inputs = [{"name": f"{item['name']}-{item['revision']}.tar.gz",
                       "url": f"https://codeload.github.com/rakshasa/{item['name']}/tar.gz/{item['revision']}",
                       "sha256": item["archive_sha256"]} for item in upstream]
-    inputs = [sdk_pin, *lock["sources"], *source_inputs]
-    if args.terminal:
-        inputs += lock["terminal_sources"]
+    test_sources = lock["test_sources"] if args.arch == "x86_64" else []
+    inputs = [sdk_pin, *test_sources, *source_inputs]
     work.mkdir(parents=True)
     snapshots = work / "archives"
     snapshots.mkdir()
@@ -245,7 +260,8 @@ def build(args):
         "CXX": str(compiler / f"{target}-g++"), "external": bool(args.cc),
     }, indent=2) + "\n")
     prefix = work / "stage"
-    prefix.mkdir()
+    stage_sdk_dependencies(sdk / target, prefix,
+                           lock["sdk_dependencies"]["ncurses"])
     env = environment(work, compiler, prefix, target)
     (work / "environment.json").write_text(json.dumps(env, indent=2) + "\n")
     save_inventory(work / "wrappers", work / "wrappers-inventory.json")
@@ -254,28 +270,22 @@ def build(args):
     sources = work / "sources"
     sources.mkdir()
     common = [f"--host={target}", f"--prefix={prefix}", "--enable-static", "--disable-shared"]
-    recipes = {
-        "zlib": ["--static", f"--prefix={prefix}"],
-        "libressl": [*common, "--disable-tests", "--with-openssldir=/etc/planb-torrent/ssl"],
-        "curl": [*common, f"--with-openssl={prefix}", f"--with-zlib={prefix}",
-                 "--without-libpsl", "--without-zstd", "--without-brotli", "--without-nghttp2",
-                 "--without-nghttp3", "--without-libidn2", "--without-librtmp", "--without-libssh2",
-                 "--disable-ldap", "--disable-ldaps", "--disable-docs", "--with-ca-bundle=/etc/ssl/cert.pem",
-                 "--without-ca-path"],
-        "cppunit": [*common, "--disable-doxygen"],
-    }
-    for item in lock["sources"]:
-        name = item["name"].split("-")[0]
-        source = unpack(archives[item["name"]], sources / name)
-        log = logs / f"{name}.log"
-        run([str(source / "configure"), *recipes[name]], source, env, log)
+    for item in test_sources:
+        source = unpack(archives[item["name"]], sources / "cppunit")
+        log = logs / "cppunit.log"
+        run([str(source / "configure"), *common, "--disable-doxygen"], source, env, log)
         run(["make", f"-j{args.jobs}"], source, env, log)
-        if name == "libressl":
-            install_libressl(source, prefix, env, log)
-        else:
-            run(["make", "install"], source, env, log)
+        run(["make", "install"], source, env, log)
     engine = sources / "libtorrent"
     shutil.copytree(pristine / "libtorrent", engine)
+    # The SDK curl has no compiled CA bundle. Keep the existing application
+    # default, which rTorrent can override with network.http.cacert.set.
+    curl_stack = engine / "src/net/curl_stack.h"
+    text = curl_stack.read_text()
+    member = "  std::string         m_http_ca_cert;"
+    if text.count(member) != 1:
+        raise SourceError("unexpected libtorrent CA bundle declaration")
+    curl_stack.write_text(text.replace(member, member[:-1] + '{"/etc/ssl/cert.pem"};'))
     log = logs / "libtorrent.log"
     run(["autoreconf", "-fiv"], engine, env, log)
     run([str(engine / "configure"), *common, "--disable-execinfo"], engine, env, log)
