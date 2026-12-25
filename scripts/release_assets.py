@@ -17,7 +17,7 @@ from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import cross
-from artifacts import BINARY, CLI, verify_export
+from artifacts import BINARY, CLI, graphics_notices, verify_export
 from client import verify_source as verify_cli_source
 from build import PROJECT, SourceError, digest, verified_archive
 from release_version import TAG, SHA, history, trusted
@@ -34,7 +34,7 @@ def canonical(value):
 
 def binding(project):
     names = ["dependencies.lock.json", "sources.lock.json", "release-sources.lock.json"]
-    if (project / "desktop/graphics.lock.json").exists():
+    if (project / "desktop").is_dir():
         names.extend(["desktop/dependencies.lock.json", "desktop/graphics.lock.json"])
     return {name: digest(project / name) for name in names}
 
@@ -451,8 +451,15 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
                          url="https://codeload.github.com/rakshasa/" + item["name"] + "/tar.gz/" + item["revision"],
                          sha256=item["archive_sha256"]), downloads) for item in upstream["sources"]]
         inputs += [(item, runtime_downloads) for item in runtime["sources"]]
-        if (project / "desktop/graphics.lock.json").exists():
+        sdk_notices = {}
+        if (project / "desktop").is_dir():
             inputs += [(item, downloads) for item in source_inputs(project)]
+            for name, checksum in graphics_notices(project).items():
+                path = exported / "evidence/graphics" / name
+                data = path.read_bytes() if path.is_file() else None
+                if data is None or hashlib.sha256(data).hexdigest() != checksum:
+                    raise ReleaseError(f"missing or changed Dyne SDK notice: {name}")
+                sdk_notices["dyne-musl/" + name] = data
         project_archive = stage / "project-source.tar"
         if (exported / "project-source.tar").is_file():
             shutil.copyfile(exported / "project-source.tar", project_archive)
@@ -468,7 +475,7 @@ def package(project, exported, downloads, runtime_downloads, plan, output, ident
         musl_notice = (project / "notices/musl-COPYRIGHT").read_bytes()
         if hashlib.sha256(musl_notice).hexdigest() != runtime["musl_notice_sha256"]:
             raise ReleaseError("musl copyright notice differs from lock")
-        notices = {"musl-COPYRIGHT": musl_notice}
+        notices = {"musl-COPYRIGHT": musl_notice, **sdk_notices}
         source_name = "planb-torrent-" + plan["version"] + "-source.tar"
         with tarfile.open(stage / source_name, "w") as bundle:
             add_bytes(bundle, "project-source.tar", project_archive.read_bytes())

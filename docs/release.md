@@ -88,8 +88,8 @@ provenance, the installer fixture and the CLI for verification. The source
 installer lives in the repository root.
 
 The CI source tar contains the exact tested project source
-archive, both complete upstream source archives, every selected dependency
-source (including test-only CppUnit), the GUI sources, GCC runtime sources and the selected
+archive, both complete upstream source archives, the dependencies built from
+source (including test-only CppUnit), Dear ImGui, ImKit, Clay, GCC runtime sources and the selected
 SDK build recipe with its patches. Project source carries the build/install
 scripts, locks and explicit test patches. No SDK binary archive or unrelated
 SDK libraries are redistributed. Source archives preserve all per-file notices;
@@ -97,6 +97,12 @@ the bundle also collects COPYING/LICENSE/COPYRIGHT texts and embedded udns,
 nlohmann JSON, tinyxml2 and zlib notices. Build instructions and the installer
 binding transformation accompany them. All archived inputs are digest checked
 again when verifying the package.
+
+Dyne musl v4.0.0 supplies the static SDL3, ALSA and X11 components for all four
+targets. CI exports their license texts from the verified SDK. Packaging checks
+each text against `desktop/graphics.lock.json` and includes it under
+`notices/dyne-musl/` in the bundle. Neither step downloads individual graphics
+sources or tries alternate providers.
 
 Dyne supplies the prebuilt musl runtime for all four targets. Packaging
 neither fetches nor bundles a separate musl source archive. It verifies

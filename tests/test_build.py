@@ -23,28 +23,24 @@ class BuildContracts(unittest.TestCase):
         with self.assertRaisesRegex(build.SourceError, "missing offline archive"):
             build.verified_archive({"name": "required.tar.gz"}, self.root, True)
 
-    def test_archive_download_uses_pinned_mirror_after_timeout(self):
+    def test_timeout_removes_partial_archive_without_retry(self):
         item = {"name": "archive.tar.gz", "url": "https://primary.example/archive",
-                "mirrors": ["https://mirror.example/archive"],
-                "sha256": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c"}
-        def download(command, **_):
-            path = Path(command[command.index("--output") + 1])
-            self.assertFalse(path.exists())
-            if command[-1] == item["url"]:
-                path.write_bytes(b"partial")
-                raise subprocess.CalledProcessError(28, command)
-            path.write_bytes(b"B")
+                "sha256": "0" * 64}
 
-        with patch("build.subprocess.run", side_effect=download) as curl:
-            result = build.verified_archive(item, self.root, False)
-        self.assertEqual(result.read_bytes(), b"B")
-        self.assertEqual([call.args[0][-1] for call in curl.call_args_list],
-                         [item["url"], *item["mirrors"]])
-        self.assertFalse((self.root / "archive.tar.gz.part").exists())
+        def timeout(command, **_):
+            Path(command[command.index("--output") + 1]).write_bytes(b"partial")
+            raise subprocess.CalledProcessError(28, command)
 
-    def test_bad_checksum_does_not_fall_back_to_mirror(self):
+        with patch("build.subprocess.run", side_effect=timeout) as curl:
+            with self.assertRaisesRegex(build.SourceError, "download failed"):
+                build.verified_archive(item, self.root, False)
+        curl.assert_called_once()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_bad_checksum_removes_download(self):
         item = {"name": "archive.tar.gz", "url": "https://primary.example/archive",
-                "mirrors": ["https://mirror.example/archive"], "sha256": "0" * 64}
+                "sha256": "0" * 64}
+
         def download(command, **_):
             Path(command[command.index("--output") + 1]).write_bytes(b"unexpected archive")
 

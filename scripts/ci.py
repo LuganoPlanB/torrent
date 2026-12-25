@@ -15,7 +15,7 @@ import tarfile
 
 from build import PROJECT, TARGET, SourceError, digest
 from provenance import inventory, save_inventory, verify_inventory, verify_terminal
-from artifacts import CLI, TOP_LEVEL, allowed, verify_export, write_manifest
+from artifacts import CLI, TOP_LEVEL, allowed, graphics_notices, verify_export, write_manifest
 from terminal import copy_stripped
 
 
@@ -74,6 +74,12 @@ def command(args, cwd, env, log, checks):
 
 def export_evidence(work, logs, export):
     selected = {}
+    licenses = work / "sdk/dyne" / TARGET / "share/licenses"
+    for name, checksum in graphics_notices(PROJECT).items():
+        path = licenses / name
+        if not path.is_file() or path.is_symlink() or digest(path) != checksum:
+            raise SourceError(f"missing or changed Dyne SDK notice: {name}")
+        selected["evidence/graphics/" + name] = path
     for path in logs.rglob("*"):
         relative = "logs/" + path.relative_to(logs).as_posix()
         if path.is_file() and allowed(relative):

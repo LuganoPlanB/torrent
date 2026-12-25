@@ -1,21 +1,21 @@
 """Link the native GUI against the SDK’s static SDL3 and X11 libraries."""
-import json
 from pathlib import Path
 import os
 import shlex
 import subprocess
 
 from build import PROJECT, SourceError, run
-from desktop import acquire
+from desktop import acquire, load_lock
+
 
 def source_inputs(project):
-    desktop = json.loads((project / "desktop/dependencies.lock.json").read_text())["sources"]
+    desktop = load_lock(project / "desktop/dependencies.lock.json")
     inputs = []
     for name, item in desktop.items():
         revision = item["revision"]
         inputs.append(dict(name=f"{name}-{revision}.tar.gz", sha256=item["sha256"],
                            url=f"https://codeload.github.com/{item['repository']}/tar.gz/{revision}"))
-    return inputs + json.loads((project / "desktop/graphics.lock.json").read_text())["sources"]
+    return inputs
 
 
 def cmake_tools(env, target):
