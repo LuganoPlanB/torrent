@@ -5,17 +5,7 @@ import shlex
 import subprocess
 
 from build import PROJECT, SourceError, run
-from desktop import acquire, load_lock
-
-
-def source_inputs(project):
-    desktop = load_lock(project / "desktop/dependencies.lock.json")
-    inputs = []
-    for name, item in desktop.items():
-        revision = item["revision"]
-        inputs.append(dict(name=f"{name}-{revision}.tar.gz", sha256=item["sha256"],
-                           url=f"https://codeload.github.com/{item['repository']}/tar.gz/{revision}"))
-    return inputs
+from desktop import acquire
 
 
 def cmake_tools(env, target):

@@ -5,6 +5,7 @@ import re
 
 from acquire import SourceError, digest
 from client import NAME as CLI, verify as verify_cli
+from desktop import load_lock
 
 BINARY = "planb-torrent-linux-x86_64"
 REQUIRED = {BINARY, BINARY + ".sha256", CLI, CLI + ".sha256", "build.json", "planb-torrent.map", "statistics.json", "checks.json", "summary.json",
@@ -16,6 +17,22 @@ CI_LOGS = {"build.log", "engine.log", "terminal.log", "offline.log", "restored-t
 RUNTIME = {"result.json", "terminal.elf.txt", "terminal.tls-paths.txt", "dynamic.elf.txt", "terminal.pty", "help.txt", "tic.stdout", "tic.stderr"}
 CHECK_METADATA = RUNTIME | {"audit.json", "audit-link.log", "test-patches.log", "production-archive.sha256", "engine-tests.log", "client-tests.log"}
 INVENTORIES = {"inputs.json", "audit.json", "environment.json", "toolchain.json", "sdk-inventory.json", "stage-inventory.json", "wrappers-inventory.json"}
+
+
+def build_source_archives(project):
+    """Return the archive names and checksums for the two build caches."""
+    dependencies = json.loads((project / "dependencies.lock.json").read_text())
+    upstream = json.loads((project / "sources.lock.json").read_text())["sources"]
+    build = {item["name"]: item["sha256"]
+             for item in dependencies["sources"] + dependencies["terminal_sources"]}
+    build.update({f"{item['name']}-{item['revision']}.tar.gz": item["archive_sha256"] for item in upstream})
+    desktop_lock = project / "desktop/dependencies.lock.json"
+    desktop = {f"{name}-{item['revision']}.tar.gz": item["sha256"]
+               for name, item in load_lock(desktop_lock).items()} if desktop_lock.is_file() else {}
+    for name in build.keys() | desktop.keys():
+        if not allowed("evidence/sources/" + name):
+            raise SourceError(f"invalid build source archive name: {name}")
+    return build, desktop
 
 
 def graphics_notices(project):
@@ -49,6 +66,10 @@ def allowed(name):
         return False
     if parts[0] != "evidence":
         return False
+    if len(parts) < 2:
+        return False
+    if parts[1] == "sources":
+        return bool(re.fullmatch(r"evidence/sources/[A-Za-z0-9][A-Za-z0-9_.-]*[.]tar[.](?:gz|xz|bz2)", name))
     if parts[1] == "graphics":
         return bool(re.fullmatch(r"evidence/graphics/[A-Za-z0-9][A-Za-z0-9_.-]*/(?:LICENSE[.]txt|COPYING(?:-[a-z0-9]+)?)", name))
     rest = parts[1:]

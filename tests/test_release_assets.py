@@ -69,6 +69,7 @@ class ReleaseContracts(unittest.TestCase):
             release.add_bytes(bundle, "fixture-source/README", b"application sources\n")
             for name in ("cli.py", "session.py"):
                 release.add_bytes(bundle, "scripts/" + name, (self.project / "scripts" / name).read_bytes())
+        self.export_sources()
         artifacts.write_manifest(self.export)
         self.plan = dict(eligible=True, version="v0.1.0", commit="a"*40, repository="fixture/planb", default_branch="main", tags={})
         self.output = self.root / "package"
@@ -83,6 +84,14 @@ class ReleaseContracts(unittest.TestCase):
             release.add_bytes(bundle, "component/COPYING", b"fixture license and warranty\n")
             release.add_bytes(bundle, "component/source.c", b"fixture complete component\n")
         return dict(name=name, sha256=digest(path))
+
+    def export_sources(self):
+        build, desktop = artifacts.build_source_archives(self.project)
+        names = build.keys() | desktop.keys()
+        directory = self.export / "evidence/sources"
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            shutil.copyfile(self.downloads / name, directory / name)
 
     def warm_evidence(self, hosted=None):
         work=str(self.root/"warm")
@@ -134,29 +143,31 @@ class ReleaseContracts(unittest.TestCase):
         artifacts.write_manifest(self.export)
 
     def live_package(self):
-        return release.package(self.project,self.export,self.downloads,self.downloads,self.plan,
+        return release.package(self.project,self.export,self.plan,
                                self.output,dict(run_id=123),rehearsal=False)
 
     def package(self, **kw):
-        return release.package(self.project, self.export, self.downloads, self.downloads, self.plan,
+        return release.package(self.project, self.export, self.plan,
                                self.output, dict(kind="local-rehearsal"), rehearsal=True, **kw)
 
     def publish(self, api=None, plan=None):
         return release.publish(api or self.api, self.output, plan or self.plan, allow_rehearsal=True)
 
     def test_package_preserves_tested_binary_and_complete_source_inputs(self):
-        manifest = self.package()
+        shutil.rmtree(self.downloads)
+        with patch("subprocess.run", side_effect=AssertionError("packaging launched a subprocess")):
+            manifest = self.package()
         self.assertEqual((self.output / artifacts.BINARY).read_bytes(), (self.export / artifacts.BINARY).read_bytes())
         provenance = json.loads((self.output / "provenance.json").read_text())
         self.assertTrue(provenance["rehearsal"])
-        self.assertEqual(len(provenance["source_archives"]), 4)
-        self.assertEqual(len(provenance["notices"]), 5)
+        self.assertEqual(len(provenance["source_archives"]), 3)
+        self.assertEqual(len(provenance["notices"]), 4)
         self.assertEqual(len(manifest["assets"]), 9)
         self.assertIn("PROJECT_REPOSITORY='fixture/planb'", (self.output / "install.sh").read_text())
 
     def test_graphics_come_only_from_the_dyne_sdk(self):
         desktop = json.loads((PROJECT / "desktop/dependencies.lock.json").read_text())
-        self.assertEqual({item["name"] for item in release.source_inputs(PROJECT)},
+        self.assertEqual(set(artifacts.build_source_archives(PROJECT)[1]),
                          {f"{name}-{item['revision']}.tar.gz" for name, item in desktop["sources"].items()})
         notices = artifacts.graphics_notices(PROJECT)
         self.assertEqual({re.sub(r"-[0-9.]+$", "", name.split("/")[0]) for name in notices},
@@ -182,16 +193,17 @@ class ReleaseContracts(unittest.TestCase):
         notice.write_bytes(b"SDK license text")
         self.json(self.project / "desktop/graphics.lock.json",
                   dict(sdk_version="fixture", sdk_notices={"SDL3/LICENSE.txt": digest(notice)}))
+        self.export_sources()
         artifacts.write_manifest(self.export)
         return notice
 
     def test_package_uses_sdk_notices_without_graphics_archives(self):
         notice = self.graphics_fixture()
-        self.package(offline=True)
+        self.package()
         with tarfile.open(next(self.output.glob("*-source.tar"))) as bundle:
             self.assertEqual(bundle.extractfile("notices/dyne-musl/SDL3/LICENSE.txt").read(), notice.read_bytes())
             self.assertEqual({n for n in bundle.getnames() if n.startswith("archives/")},
-                             {"archives/" + path.name for path in self.downloads.iterdir()})
+                             {"archives/" + path.name for path in (self.export / "evidence/sources").iterdir()})
 
     def test_no_download_when_sdk_notice_is_missing_or_changed(self):
         notice = self.graphics_fixture()
@@ -201,7 +213,7 @@ class ReleaseContracts(unittest.TestCase):
             else:
                 notice.write_bytes(data)
             artifacts.write_manifest(self.export)
-            with patch("release_assets.verified_archive") as download:
+            with patch("subprocess.run") as download:
                 with self.assertRaisesRegex(release.ReleaseError, "Dyne SDK notice"):
                     self.package()
                 download.assert_not_called()
@@ -292,8 +304,9 @@ class ReleaseContracts(unittest.TestCase):
             release.cross.inspect(binary, "arm_64")
 
     def test_missing_source_stops_before_output(self):
-        (self.downloads / "runtime.tar.gz").unlink()
-        with self.assertRaisesRegex(SourceError, "missing offline"):
+        (self.export / "evidence/sources/dependency.tar.gz").unlink()
+        artifacts.write_manifest(self.export)
+        with self.assertRaisesRegex(release.ReleaseError, "missing or changed build source archive"):
             self.package()
         self.assertFalse(self.output.exists())
 
@@ -317,7 +330,7 @@ class ReleaseContracts(unittest.TestCase):
                   source_archive_sha256=digest(self.export / "project-source.tar")))
         artifacts.write_manifest(self.export)
         with self.assertRaisesRegex(release.ReleaseError, "clean tested hosted"):
-            release.package(self.project, self.export, self.downloads, self.downloads, self.plan,
+            release.package(self.project, self.export, self.plan,
                             self.output, dict(run_id=123), rehearsal=False)
 
     def test_live_package_accepts_exact_clean_hosted_source_identity(self):

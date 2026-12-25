@@ -15,7 +15,7 @@ import tarfile
 
 from build import PROJECT, TARGET, SourceError, digest
 from provenance import inventory, save_inventory, verify_inventory, verify_terminal
-from artifacts import CLI, TOP_LEVEL, allowed, graphics_notices, verify_export, write_manifest
+from artifacts import CLI, TOP_LEVEL, allowed, build_source_archives, graphics_notices, verify_export, write_manifest
 from terminal import copy_stripped
 
 
@@ -72,7 +72,7 @@ def command(args, cwd, env, log, checks):
         raise SourceError(f"command failed ({result.returncode}): {log}")
 
 
-def export_evidence(work, logs, export):
+def export_evidence(work, logs, export, desktop_downloads=None):
     selected = {}
     licenses = work / "sdk/dyne" / TARGET / "share/licenses"
     for name, checksum in graphics_notices(PROJECT).items():
@@ -80,6 +80,14 @@ def export_evidence(work, logs, export):
         if not path.is_file() or path.is_symlink() or digest(path) != checksum:
             raise SourceError(f"missing or changed Dyne SDK notice: {name}")
         selected["evidence/graphics/" + name] = path
+    if desktop_downloads is not None:
+        build_archives, desktop_archives = build_source_archives(PROJECT)
+        for directory, archives in ((work / "archives", build_archives), (desktop_downloads, desktop_archives)):
+            for name, checksum in archives.items():
+                source = directory / name
+                if source.is_symlink() or not source.is_file() or digest(source) != checksum:
+                    raise SourceError(f"missing or changed build source archive: {name}")
+                selected["evidence/sources/" + name] = source
     for path in logs.rglob("*"):
         relative = "logs/" + path.relative_to(logs).as_posix()
         if path.is_file() and allowed(relative):
@@ -258,7 +266,7 @@ def phase(args):
                        "GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA", "GITHUB_EVENT_NAME")}
                    if os.environ.get("GITHUB_ACTIONS") == "true" else None)
     (export / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    export_evidence(work, logs, export)
+    export_evidence(work, logs, export, args.download_dir.resolve() if args.phase == "warm" else None)
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write("identity=" + identity + "\n")
