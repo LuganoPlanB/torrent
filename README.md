@@ -1,14 +1,14 @@
 # planb-torrent
 
 Build a fully static rTorrent for Linux x86-64, ARM64, ARM hard-float
-and RISC-V 64. The [workflow](.github/workflows/static.yml) uses pinned Dyne
+and RISC-V 64. The [workflow](.github/workflows/static.yml) uses the current Dyne
 musl toolchains. See [target names and checks](docs/static-build.md#linux-targets)
 and [release gates](docs/release.md).
 
 Read [the source map and shipment contract](docs/foundation.md) for the selected
 commits, build features, preserved behavior and redistribution requirements.
 
-See [the static engine recipe](docs/static-build.md) for the pinned musl SDK,
+See [the static engine recipe](docs/static-build.md) for SDK resolution,
 source-built dependencies, build command and real engine integration checks.
 
 Download the matching `rtorrent-x86_64`, `rtorrent-aarch64`,
@@ -42,7 +42,7 @@ python3 scripts/acquire.py --destination /absolute/workspace/source-pair
 ./check
 ```
 
-`sources.lock.json` records both upstream origins, immutable Git commit/tree IDs
+`upstream-sources.json` records both upstream origins, immutable Git commit/tree IDs
 and SHA-256 digests of the commit-addressed GitHub source archives. Acquisition
 downloads only those HTTPS URLs, checks both archives, validates archive entries
 and publishes the complete pair together. It never configures or executes an
@@ -106,7 +106,7 @@ real ccache contents, runs both upstream suites and isolated terminal checks,
 and recompiles/tests a changed-input variant before restoring the pinned source.
 See [build/cache details](docs/static-build.md) for prerequisites and evidence.
 See the [release policy](docs/release.md) for the open redistribution questions
-and the scope of the owner’s authorization.
+and automatic publication from `main`.
 
 ## Desktop development harness
 

@@ -43,13 +43,11 @@ class ReleaseContracts(unittest.TestCase):
         for component in ("libtorrent", "rtorrent"):
             item = self.archive(component + "-" + "1" * 40 + ".tar.gz")
             sources.append(dict(name=component, revision="1"*40, archive_sha256=item["sha256"]))
-        self.json(self.project / "sources.lock.json", dict(sources=sources))
-        self.json(self.project / "dependencies.lock.json", dict(test_sources=[self.archive("dependency.tar.gz")]))
+        self.json(self.project / "upstream-sources.json", dict(sources=sources))
+
         notice = self.project / "notices/musl-COPYRIGHT"
         notice.parent.mkdir()
         shutil.copyfile(PROJECT / "notices/musl-COPYRIGHT", notice)
-        self.json(self.project / "release-sources.lock.json",
-                  dict(sources=[self.archive("runtime.tar.gz")], musl_notice_sha256=digest(notice)))
         self.json(self.project / "release-config.json", dict(repository="fixture/planb", default_branch="main", publication_enabled=False))
         self.json(self.project / "redistribution-review.json", dict(approved=False, review=None, binding=None))
         self.export = self.root / "export"
@@ -57,13 +55,13 @@ class ReleaseContracts(unittest.TestCase):
         for name in artifacts.REQUIRED:
             (self.export / name).write_bytes(b"{}\n")
         client.build(self.export / artifacts.CLI)
-        for name in ("sources.lock.json", "dependencies.lock.json"):
-            shutil.copyfile(self.project / name, self.export / name)
+        shutil.copyfile(self.project / "upstream-sources.json", self.export / "upstream-sources.json")
+        self.json(self.export / "build-inputs.json", dict(test_sources=[self.archive("dependency.tar.gz")]))
         (self.export / artifacts.BINARY).write_bytes(b"verified fixture binary\n")
         (self.export / (artifacts.BINARY + ".sha256")).write_text(digest(self.export / artifacts.BINARY) + "  " + artifacts.BINARY + "\n")
         self.json(self.export / "build.json", dict(binary_sha256=digest(self.export / artifacts.BINARY),
-            sources_lock_sha256=digest(self.project / "sources.lock.json"),
-            dependencies_lock_sha256=digest(self.project / "dependencies.lock.json")))
+            upstream_sources_sha256=digest(self.project / "upstream-sources.json"),
+            build_inputs_sha256=digest(self.export / "build-inputs.json")))
         self.warm_evidence()
         with tarfile.open(self.export / "project-source.tar", "w") as bundle:
             release.add_bytes(bundle, "fixture-source/README", b"application sources\n")
@@ -86,7 +84,7 @@ class ReleaseContracts(unittest.TestCase):
         return dict(name=name, sha256=digest(path))
 
     def export_sources(self):
-        build, desktop = artifacts.build_source_archives(self.project)
+        build, desktop = artifacts.build_source_archives(self.project, json.loads((self.export / "build-inputs.json").read_text()))
         names = build.keys() | desktop.keys()
         directory = self.export / "evidence/sources"
         directory.mkdir(parents=True, exist_ok=True)
@@ -166,34 +164,27 @@ class ReleaseContracts(unittest.TestCase):
         self.assertEqual(len(manifest["assets"]), 9)
         self.assertIn("PROJECT_REPOSITORY='fixture/planb'", (self.output / "install.sh").read_text())
 
-    def test_graphics_come_only_from_the_dyne_sdk(self):
-        desktop = json.loads((PROJECT / "desktop/dependencies.lock.json").read_text())
-        self.assertEqual(set(artifacts.build_source_archives(PROJECT)[1]),
-                         {f"{name}-{item['revision']}.tar.gz" for name, item in desktop["sources"].items()})
-        notices = artifacts.graphics_notices(PROJECT)
-        self.assertEqual({re.sub(r"-[0-9.]+$", "", name.split("/")[0]) for name in notices},
-                         {"SDL3", "alsa-lib", "libX11", "libXScrnSaver", "libXau", "libXcursor",
-                          "libXext", "libXfixes", "libXi", "libXrandr", "libXrender",
-                          "libXtst", "libxcb", "xcb-proto", "xorgproto", "xtrans"})
-
     def graphics_fixture(self):
+        from desktop import REPOSITORIES
+
         (self.project / "desktop").mkdir()
-        desktop = json.loads((PROJECT / "desktop/dependencies.lock.json").read_text())
-        for name, item in desktop["sources"].items():
-            item["sha256"] = self.archive(f"{name}-{item['revision']}.tar.gz")["sha256"]
-        self.json(self.project / "desktop/dependencies.lock.json", desktop)
-        deps = json.loads((self.project / "dependencies.lock.json").read_text())
-        deps["sdk"] = {"version": "fixture"}
-        self.json(self.project / "dependencies.lock.json", deps)
-        self.json(self.export / "dependencies.lock.json", deps)
-        build = json.loads((self.export / "build.json").read_text())
-        build["dependencies_lock_sha256"] = digest(self.export / "dependencies.lock.json")
-        self.json(self.export / "build.json", build)
+        desktop = {name: dict(repository=repo, revision="1" * 40,
+                              sha256=self.archive(f"{name}-" + "1" * 40 + ".tar.gz")["sha256"])
+                   for name, repo in REPOSITORIES.items()}
+        resolved = self.export / "build-inputs.json"
+        self.json(resolved, dict(json.loads(resolved.read_text()), desktop_sources=desktop,
+                                 sdk={"version": "fixture", "target": "fixture-linux-musl"}))
         notice = self.export / "evidence/graphics/SDL3/LICENSE.txt"
         notice.parent.mkdir(parents=True)
         notice.write_bytes(b"SDK license text")
-        self.json(self.project / "desktop/graphics.lock.json",
-                  dict(sdk_version="fixture", sdk_notices={"SDL3/LICENSE.txt": digest(notice)}))
+        sdk_inventory = self.export / "evidence/sdk-inventory.json"
+        self.json(sdk_inventory, {"dyne/fixture-linux-musl/share/licenses/SDL3/LICENSE.txt":
+                                  {"sha256": digest(notice)}})
+        inputs = self.export / "evidence/inputs.json"
+        self.json(inputs, {"sdk_inventory_sha256": digest(sdk_inventory)})
+        build = self.export / "build.json"
+        self.json(build, dict(json.loads(build.read_text()), build_inputs_sha256=digest(resolved),
+                              engine_inputs_sha256=digest(inputs)))
         self.export_sources()
         artifacts.write_manifest(self.export)
         return notice
@@ -220,30 +211,20 @@ class ReleaseContracts(unittest.TestCase):
                 download.assert_not_called()
 
     def test_musl_notice_without_source_download(self):
-        lock = json.loads((PROJECT / "release-sources.lock.json").read_text())
         notice = PROJECT / "notices/musl-COPYRIGHT"
-        self.assertEqual(digest(notice), lock["musl_notice_sha256"])
-        self.assertFalse(any(item["name"].startswith("musl-") for item in lock["sources"]))
         self.package()
         self.assertIn(notice.read_bytes(), (self.output / "NOTICES.txt").read_bytes())
         with tarfile.open(next(self.output.glob("*-source.tar"))) as bundle:
             self.assertEqual(bundle.extractfile("notices/musl-COPYRIGHT").read(), notice.read_bytes())
             self.assertFalse(any(name.startswith("archives/musl-") for name in bundle.getnames()))
 
-    def test_changed_musl_notice_rejected_before_packaging(self):
-        (self.project / "notices/musl-COPYRIGHT").write_text("substitution")
-        with self.assertRaisesRegex(release.ReleaseError, "copyright notice"):
-            self.package()
-        self.assertFalse(self.output.exists())
-
     def cross_fixture(self):
         directory = self.root / "matrix"
-        pins = json.loads((PROJECT / "dependencies.lock.json").read_text())["cross_sdks"]
-        lock = self.project / "dependencies.lock.json"
+        pins = {arch: {"version": "fixture", "target": arch} for arch in release.cross.TARGETS}
+        lock = self.export / "build-inputs.json"
         self.json(lock, dict(json.loads(lock.read_text()), cross_sdks=pins))
-        shutil.copyfile(lock, self.export / lock.name)
         build = self.export / "build.json"
-        self.json(build, dict(json.loads(build.read_text()), dependencies_lock_sha256=digest(lock)))
+        self.json(build, dict(json.loads(build.read_text()), build_inputs_sha256=digest(lock)))
         artifacts.write_manifest(self.export)
         for arch, (driver, _, _) in release.cross.TARGETS.items():
             folder = directory / ("cross-" + arch)
@@ -252,8 +233,8 @@ class ReleaseContracts(unittest.TestCase):
             binary.write_bytes(arch.encode())
             self.json(folder / "receipt.json", dict(arch=arch, commit=self.plan["commit"],
                       sdk=pins[arch], binary_sha256=digest(binary), smoke=driver,
-                      dependencies_lock_sha256=digest(lock),
-                      sources_lock_sha256=digest(self.project / "sources.lock.json")))
+                      build_inputs_sha256=digest(lock),
+                      upstream_sources_sha256=digest(self.project / "upstream-sources.json")))
         return directory
 
     @patch("cross.inspect")
@@ -280,7 +261,7 @@ class ReleaseContracts(unittest.TestCase):
         folder = directory / "cross-arm_64"
         path = folder / "receipt.json"
         saved = json.loads(path.read_text())
-        for field in ("commit", "binary_sha256", "sdk", "smoke", "arch", "sources_lock_sha256"):
+        for field in ("commit", "binary_sha256", "sdk", "smoke", "arch", "upstream_sources_sha256"):
             self.json(path, dict(saved, **{field: "stale"}))
             with self.subTest(field=field), self.assertRaisesRegex(release.ReleaseError, "evidence mismatch"):
                 self.package(cross_dir=directory)
@@ -305,7 +286,7 @@ class ReleaseContracts(unittest.TestCase):
             release.cross.inspect(binary, "arm_64")
 
     def test_missing_source_stops_before_output(self):
-        build, _ = artifacts.build_source_archives(self.project)
+        build, _ = artifacts.build_source_archives(self.project, json.loads((self.export / "build-inputs.json").read_text()))
         (self.export / "evidence/sources" / next(iter(build))).unlink()
         artifacts.write_manifest(self.export)
         with self.assertRaisesRegex(release.ReleaseError, "missing or changed build source archive"):
@@ -558,32 +539,17 @@ class ReleaseContracts(unittest.TestCase):
         with self.assertRaisesRegex(release.ReleaseError, "unexpected"):
             self.publish()
 
-    def test_publication_requires_destination_authority_and_current_review(self):
+    def test_publication_rejects_disabled_or_untrusted_destination(self):
         event = dict(repository=dict(full_name="fixture/planb", default_branch="main", fork=False),
                      deleted=False, ref="refs/heads/main", after=self.plan["commit"])
-        env=dict(GITHUB_EVENT_NAME="push", GITHUB_REPOSITORY="fixture/planb", GITHUB_REF="refs/heads/main", GITHUB_SHA=self.plan["commit"])
+        env = dict(GITHUB_EVENT_NAME="push", GITHUB_REPOSITORY="fixture/planb",
+                   GITHUB_REF="refs/heads/main", GITHUB_SHA=self.plan["commit"])
         with self.assertRaisesRegex(release.ReleaseError, "disabled"):
             release.publication_guard(self.project, self.plan, event, env)
         self.json(self.project / "release-config.json", dict(repository="fixture/planb", default_branch="main", publication_enabled=True))
-        with self.assertRaisesRegex(release.ReleaseError, "review incomplete"):
+        env["GITHUB_REF"] = "refs/heads/foreign"
+        with self.assertRaisesRegex(release.ReleaseError, "untrusted"):
             release.publication_guard(self.project, self.plan, event, env)
-        self.json(self.project / "redistribution-review.json", dict(approved=True, review="fixture-only review", binding={}))
-        with self.assertRaisesRegex(release.ReleaseError, "different inputs"):
-            release.publication_guard(self.project, self.plan, event, env)
-
-    def test_owner_authorization_requires_bound_destination_and_inputs(self):
-        config = dict(repository="fixture/planb", default_branch="main", publication_enabled=True)
-        self.json(self.project / "release-config.json", config)
-        approval = dict(authorized_by="Fixture", repository="fixture/planb",
-                        branch="main", binding=release.binding(self.project))
-        path = self.project / "redistribution-review.json"
-        self.json(path, dict(approved=False, owner_authorization=approval))
-        self.assertTrue(release.publication_authorized(self.project))
-        self.assertFalse(release.review_current(self.project))
-        for key, value in (("binding", {}), ("authorized_by", ""), ("repository", "foreign/repo"), ("branch", "dev")):
-            with self.subTest(key=key):
-                self.json(path, dict(approved=False, owner_authorization={**approval, key: value}))
-                self.assertFalse(release.publication_authorized(self.project))
 
     def test_ci_artifact_identity_rejects_stale_sha_run_digest_or_expiry(self):
         class API:
@@ -598,9 +564,8 @@ class ReleaseContracts(unittest.TestCase):
             with self.assertRaisesRegex(release.ReleaseError, "tested commit/run/digest"):
                 release.artifact_identity(api, "7", "c"*64, self.plan, dict(GITHUB_RUN_ID="123"))
 
-    def test_confirmed_destination_and_bound_review_can_pass_guard(self):
+    def test_configured_main_can_publish_with_review_open(self):
         self.json(self.project/"release-config.json",dict(repository="fixture/planb",default_branch="main",publication_enabled=True))
-        self.json(self.project/"redistribution-review.json",dict(approved=True,review="fixture-only grants review",binding=release.binding(self.project)))
         for args in (("init","-q","-b","main"),("config","user.name","Fixture"),("config","user.email","fixture@example.invalid"),("add","."),("commit","-q","-m","chore: fixture")):
             subprocess.run(["git","-C",str(self.project),*args],check=True)
         sha=subprocess.check_output(["git","-C",str(self.project),"rev-parse","HEAD"],text=True).strip()

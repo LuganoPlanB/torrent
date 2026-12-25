@@ -12,7 +12,7 @@ import sys
 import tarfile
 
 from acquire import SourceError, acquire, digest, load_manifest
-from provenance import inventory, lock_identity, save_inventory, verify_locks
+from provenance import inventory, input_identity, save_inventory, verify_input_identity
 
 PROJECT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-linux-musl"
@@ -211,6 +211,19 @@ def audit(prefix, compiler, env, output, target=TARGET):
     return report
 
 
+def build_inputs(downloads, offline):
+    """Reuse the run snapshot, or resolve dependencies for a local build."""
+    if selected := os.environ.get("PLANB_BUILD_INPUTS"):
+        return Path(selected).read_bytes()
+    path = downloads / "build-inputs.json"
+    if not offline:
+        from resolve_inputs import resolve
+        path.write_text(json.dumps(resolve(downloads), sort_keys=True, indent=2) + "\n")
+    elif not path.is_file():
+        raise SourceError(f"missing resolved build inputs: {path}")
+    return path.read_bytes()
+
+
 def build(args):
     if sys.version_info < (3, 12):
         raise SourceError("Python 3.12+ is required for filtered SDK extraction")
@@ -224,25 +237,27 @@ def build(args):
         raise SourceError("work directory already exists; preserve it and select a fresh directory")
     downloads = args.download_dir.resolve()
     downloads.mkdir(parents=True, exist_ok=True)
-    lock = json.loads((PROJECT / "dependencies.lock.json").read_text())
+    resolved = build_inputs(downloads, args.offline)
+    lock = json.loads(resolved)
     sdk_pin = lock["sdk"] if args.arch == "x86_64" else lock["cross_sdks"][args.arch]
     target = sdk_pin["target"]
-    selected_locks = lock_identity()
     # Verify all external bytes before executing any of them.
-    upstream = load_manifest(PROJECT / "sources.lock.json")
+    upstream = load_manifest(PROJECT / "upstream-sources.json")
     source_inputs = [{"name": f"{item['name']}-{item['revision']}.tar.gz",
                       "url": f"https://codeload.github.com/rakshasa/{item['name']}/tar.gz/{item['revision']}",
                       "sha256": item["archive_sha256"]} for item in upstream]
     test_sources = lock["test_sources"] if args.arch == "x86_64" else []
     inputs = [sdk_pin, *test_sources, *source_inputs]
     work.mkdir(parents=True)
+    (work / "build-inputs.json").write_bytes(resolved)
+    selected_inputs = input_identity(work)
     snapshots = work / "archives"
     snapshots.mkdir()
     archives = {item["name"]: verified_archive(item, downloads, args.offline, snapshots) for item in inputs}
     logs = work / "logs"
     logs.mkdir()
     pristine = work / "pristine"
-    acquire(PROJECT / "sources.lock.json", pristine, downloads)
+    acquire(PROJECT / "upstream-sources.json", pristine, downloads)
     sdk = unpack(archives[sdk_pin["name"]], work / "sdk")
     save_inventory(work / "sdk", work / "sdk-inventory.json")
     compiler = sdk / "gcc-musl/bin"
@@ -260,8 +275,10 @@ def build(args):
         "CXX": str(compiler / f"{target}-g++"), "external": bool(args.cc),
     }, indent=2) + "\n")
     prefix = work / "stage"
-    stage_sdk_dependencies(sdk / target, prefix,
-                           lock["sdk_dependencies"]["ncurses"])
+    ncurses = sdk / target / "include/ncursesw/curses.h"
+    version = next(line.split('"')[1] for line in ncurses.read_text().splitlines()
+                   if line.startswith("#define NCURSES_VERSION "))
+    stage_sdk_dependencies(sdk / target, prefix, version)
     env = environment(work, compiler, prefix, target)
     (work / "environment.json").write_text(json.dumps(env, indent=2) + "\n")
     save_inventory(work / "wrappers", work / "wrappers-inventory.json")
@@ -293,9 +310,9 @@ def build(args):
     run(["make", "install"], engine, env, log)
     audit(prefix, compiler, env, work / "audit.json", target)
     save_inventory(prefix, work / "stage-inventory.json")
-    verify_locks(selected_locks)
+    verify_input_identity(work, selected_inputs)
     (work / "inputs.json").write_text(json.dumps({
-        **selected_locks, "arch": args.arch,
+        **selected_inputs, "arch": args.arch,
         "environment_sha256": digest(work / "environment.json"),
         "toolchain_sha256": digest(work / "toolchain.json"),
         "engine_audit_sha256": digest(work / "audit.json"),

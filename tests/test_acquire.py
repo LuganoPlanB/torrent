@@ -117,7 +117,7 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob(".acquire-*")), [])
 
     def test_default_manifest_records_expected_pair_and_drives_cli(self):
-        sources = ACQUISITION.load_manifest(PROJECT / "sources.lock.json")
+        sources = ACQUISITION.load_manifest(PROJECT / "upstream-sources.json")
         self.assertEqual([(source["name"], source["revision"], source["tree"], source["archive_sha256"]) for source in sources], [
             ("libtorrent", "274bfa62234daa02dcf26d2663983e37bcf0e5fa", "58656a46c14090dc25bd4abdca598d9e99ec31a2", "36b7afc0fdeb8708cc6fd310c82e1ebf250d6a9e88461fa78483324c4f129d13"),
             ("rtorrent", "28205997c576a9361154ac1c5392ceac7a0c4813", "6199558e38027bc1081d22116c2ed24fb2fdccd7", "da3065d65c09d1e58ca6c2e4dae9d87a89aa3cea09bd3979d818e47d430dbd0a"),
@@ -134,7 +134,7 @@ class AcquisitionTests(unittest.TestCase):
         shutil.copyfile(PROJECT / "scripts/acquire.py", isolated / "scripts/acquire.py")
         for contents in (None, "not JSON", '{"version": 1}'):
             if contents is not None:
-                (isolated / "sources.lock.json").write_text(contents)
+                (isolated / "upstream-sources.json").write_text(contents)
             result = subprocess.run([sys.executable, str(isolated / "scripts/acquire.py"),
                                      "--destination", str(self.destination), "--archive-dir", str(self.archives)],
                                     cwd=self.root, text=True, capture_output=True, timeout=15)

@@ -28,8 +28,8 @@ class ArtifactTransportContracts(unittest.TestCase):
         (self.root / (artifacts.BINARY + ".sha256")).write_text(digest(binary) + "  " + artifacts.BINARY + "\n")
         (self.root / "build.json").write_text(json.dumps({
             "binary_sha256": digest(binary),
-            "dependencies_lock_sha256": digest(self.root / "dependencies.lock.json"),
-            "sources_lock_sha256": digest(self.root / "sources.lock.json")}))
+            "build_inputs_sha256": digest(self.root / "build-inputs.json"),
+            "upstream_sources_sha256": digest(self.root / "upstream-sources.json")}))
 
     def test_complete_visible_export_survives_upload_filter(self):
         artifacts.write_manifest(self.root)
@@ -59,7 +59,7 @@ class ArtifactTransportContracts(unittest.TestCase):
             artifacts.verify_export(self.root)
 
     def test_mismatched_build_lock_rejected(self):
-        (self.root / "sources.lock.json").write_text('{"changed":true}\n')
+        (self.root / "upstream-sources.json").write_text('{"changed":true}\n')
         with self.assertRaisesRegex(SourceError, "build/lock identities"):
             artifacts.write_manifest(self.root)
 

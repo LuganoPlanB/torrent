@@ -5,11 +5,11 @@ import re
 
 from acquire import SourceError, digest
 from client import NAME as CLI, verify as verify_cli
-from desktop import load_lock
+from desktop import validate_sources
 
 BINARY = "planb-torrent-linux-x86_64"
 REQUIRED = {BINARY, BINARY + ".sha256", CLI, CLI + ".sha256", "build.json", "planb-torrent.map", "statistics.json", "checks.json", "summary.json",
-            "dependencies.lock.json", "sources.lock.json"}
+            "build-inputs.json", "upstream-sources.json"}
 TOP_LEVEL = REQUIRED | {"compiler-cache.tar", "cache.json", "cache-inventory.json", "manifest.json",
                         "project.json", "project-source.tar"}
 CI_LOGS = {"build.log", "engine.log", "terminal.log", "offline.log", "restored-terminal.log", "cli-build.log", "session.log", "cli.log",
@@ -19,31 +19,41 @@ CHECK_METADATA = RUNTIME | {"audit.json", "audit-link.log", "test-patches.log", 
 INVENTORIES = {"inputs.json", "audit.json", "environment.json", "toolchain.json", "sdk-inventory.json", "stage-inventory.json", "wrappers-inventory.json"}
 
 
-def build_source_archives(project):
+def build_source_archives(project, resolved):
     """Return the archive names and checksums for the two build caches."""
-    upstream = json.loads((project / "sources.lock.json").read_text())["sources"]
+    upstream = json.loads((project / "upstream-sources.json").read_text())["sources"]
     build = {f"{item['name']}-{item['revision']}.tar.gz": item["archive_sha256"] for item in upstream}
-    desktop_lock = project / "desktop/dependencies.lock.json"
+    sources = resolved.get("desktop_sources", {})
+    if sources:
+        validate_sources(sources)
     desktop = {f"{name}-{item['revision']}.tar.gz": item["sha256"]
-               for name, item in load_lock(desktop_lock).items()} if desktop_lock.is_file() else {}
+               for name, item in sources.items()}
     for name in build.keys() | desktop.keys():
         if not allowed("evidence/sources/" + name):
             raise SourceError(f"invalid build source archive name: {name}")
     return build, desktop
 
 
-def graphics_notices(project):
-    """Only license texts from the pinned Dyne SDK may enter the export."""
-    lock = json.loads((project / "desktop/graphics.lock.json").read_text())
-    sdk = json.loads((project / "dependencies.lock.json").read_text())["sdk"]
-    if (set(lock) != {"sdk_version", "sdk_notices"} or lock["sdk_version"] != sdk["version"]
-            or not isinstance(lock["sdk_notices"], dict) or not lock["sdk_notices"]):
-        raise SourceError("expected graphics notices for the pinned Dyne SDK")
-    for name, checksum in lock["sdk_notices"].items():
-        if (not allowed("evidence/graphics/" + name) or not isinstance(checksum, str)
-                or not re.fullmatch(r"[a-f0-9]{64}", checksum)):
-            raise SourceError(f"invalid SDK notice: {name}")
-    return lock["sdk_notices"]
+def graphics_notices(inventory, target):
+    """Select graphics notices from the inventory of the SDK actually used."""
+    prefix = f"dyne/{target}/share/licenses/"
+    packages = {"SDL3", "alsa-lib", "libX11", "libXScrnSaver", "libXau", "libXcursor",
+                "libXext", "libXfixes", "libXi", "libXrandr", "libXrender",
+                "libXtst", "libxcb", "xcb-proto", "xorgproto", "xtrans"}
+    notices = {}
+    for path, entry in inventory.items():
+        name = path.removeprefix(prefix)
+        if name == path or not allowed("evidence/graphics/" + name):
+            continue
+        package = re.sub(r"-[0-9.]+$", "", name.split("/")[0])
+        if package in packages:
+            checksum = entry.get("sha256", "")
+            if not re.fullmatch(r"[a-f0-9]{64}", checksum):
+                raise SourceError(f"invalid SDK notice: {name}")
+            notices[name] = checksum
+    if not any(name.startswith("SDL3/") for name in notices):
+        raise SourceError("selected Dyne SDK does not contain SDL3 license text")
+    return notices
 
 
 def allowed(name):
@@ -125,7 +135,7 @@ def verify_export(root):
     if ((root / (BINARY + ".sha256")).read_text().split() != [binary_hash, BINARY] or
             build["binary_sha256"] != binary_hash):
         raise SourceError("artifact binary/build/sidecar identities differ")
-    if (build["dependencies_lock_sha256"] != digest(root / "dependencies.lock.json") or
-            build["sources_lock_sha256"] != digest(root / "sources.lock.json")):
+    if (build["build_inputs_sha256"] != digest(root / "build-inputs.json") or
+            build["upstream_sources_sha256"] != digest(root / "upstream-sources.json")):
         raise SourceError("artifact build/lock identities differ")
     return manifest

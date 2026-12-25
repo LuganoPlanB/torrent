@@ -12,7 +12,7 @@ from build import PROJECT, verified_archive
 
 def check(tools, archive_dir=None, offline=False):
     tools.mkdir(parents=True, exist_ok=True)
-    item, = json.loads((PROJECT / "dependencies.lock.json").read_text())["ci_tools"]
+    item, = json.loads((PROJECT / "test-config.json").read_text())["ci_tools"]
     archive_dir = tools if archive_dir is None else archive_dir
     if not offline:
         archive_dir.mkdir(parents=True, exist_ok=True)

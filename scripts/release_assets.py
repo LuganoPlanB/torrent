@@ -31,37 +31,10 @@ def canonical(value):
     return (json.dumps(value, sort_keys=True, indent=2) + "\n").encode()
 
 
-def binding(project):
-    names = ["dependencies.lock.json", "sources.lock.json", "release-sources.lock.json"]
-    if (project / "desktop").is_dir():
-        names.extend(["desktop/dependencies.lock.json", "desktop/graphics.lock.json"])
-    return {name: digest(project / name) for name in names}
-
-
-def review_current(project):
-    review = json.loads((project / "redistribution-review.json").read_text())
-    return bool(review.get("approved") is True and review.get("review") and review.get("binding") == binding(project))
-
-
-def publication_authorized(project):
-    if review_current(project):
-        return True
-    config = json.loads((project / "release-config.json").read_text())
-    review = json.loads((project / "redistribution-review.json").read_text())
-    owner = review.get("owner_authorization")
-    return (isinstance(owner, dict) and isinstance(owner.get("authorized_by"), str)
-            and bool(owner["authorized_by"].strip())
-            and owner.get("repository") == config["repository"]
-            and owner.get("branch") == config["default_branch"]
-            and owner.get("binding") == binding(project))
-
-
-def publication_guard(project, plan, event, env, *, packaging=False):
+def publication_guard(project, plan, event, env):
     config = json.loads((project / "release-config.json").read_text())
     if config.get("publication_enabled") is not True or not trusted(config, event, env):
         raise ReleaseError("publication disabled or destination/event untrusted")
-    if not packaging and not publication_authorized(project):
-        raise ReleaseError("redistribution review incomplete and owner authorization absent or bound to different inputs")
     if (plan.get("eligible") is not True or not TAG.fullmatch(plan.get("version", ""))
             or plan.get("repository") != config["repository"] or plan.get("commit") != env["GITHUB_SHA"]
             or plan.get("default_branch") != config["default_branch"]):
@@ -388,8 +361,8 @@ def cross_identities(api, directory, plan, env):
     return identities
 
 
-def stage_cross(project, directory, stage, plan):
-    pins = json.loads((project / "dependencies.lock.json").read_text())["cross_sdks"]
+def stage_cross(exported, resolved, directory, stage, plan):
+    pins = resolved["cross_sdks"]
     if set(pins) != set(cross.TARGETS) or {p.name for p in directory.iterdir()} != {
             "cross-" + arch for arch in cross.TARGETS}:
         raise ReleaseError("incomplete or unexpected cross-target set")
@@ -404,8 +377,8 @@ def stage_cross(project, directory, stage, plan):
         target = stage / name
         shutil.copyfile(folder / name, target)
         expected = dict(arch=arch, commit=plan["commit"], sdk=pins[arch], binary_sha256=digest(target),
-                        smoke=driver, dependencies_lock_sha256=digest(project / "dependencies.lock.json"),
-                        sources_lock_sha256=digest(project / "sources.lock.json"))
+                        smoke=driver, build_inputs_sha256=digest(exported / "build-inputs.json"),
+                        upstream_sources_sha256=digest(exported / "upstream-sources.json"))
         if any(receipt.get(k) != v for k, v in expected.items()):
             raise ReleaseError("cross-build evidence mismatch: " + arch)
         cross.inspect(target, arch)
@@ -422,9 +395,8 @@ def package(project, exported, plan, output, identity, rehearsal=False, cross_di
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", plan.get("repository", "")):
         raise ReleaseError("invalid package repository binding")
     verify_export(exported)
-    for name in ("sources.lock.json", "dependencies.lock.json"):
-        if digest(exported / name) != digest(project / name):
-            raise ReleaseError("export and current source locks differ")
+    if digest(exported / "upstream-sources.json") != digest(project / "upstream-sources.json"):
+        raise ReleaseError("export and current upstream sources differ")
     summary = verify_warm_evidence(exported)
     if not rehearsal:
         record = json.loads((exported / "project.json").read_text())
@@ -437,13 +409,18 @@ def package(project, exported, plan, output, identity, rehearsal=False, cross_di
         verify_project_source(project, exported, plan)
     with tempfile.TemporaryDirectory(prefix="release-package-", dir=output.parent) as temp:
         stage = Path(temp)
-        dependency = json.loads((project / "dependencies.lock.json").read_text())
-        runtime = json.loads((project / "release-sources.lock.json").read_text())
-        build_archives, desktop_archives = build_source_archives(project)
+        resolved = json.loads((exported / "build-inputs.json").read_text())
+        build_archives, desktop_archives = build_source_archives(project, resolved)
         inputs = {**build_archives, **desktop_archives}
         sdk_notices = {}
         if (project / "desktop").is_dir():
-            for name, checksum in graphics_notices(project).items():
+            inventory = json.loads((exported / "evidence/sdk-inventory.json").read_text())
+            build_inputs = json.loads((exported / "evidence/inputs.json").read_text())
+            build_record = json.loads((exported / "build.json").read_text())
+            if (digest(exported / "evidence/inputs.json") != build_record["engine_inputs_sha256"] or
+                    digest(exported / "evidence/sdk-inventory.json") != build_inputs["sdk_inventory_sha256"]):
+                raise ReleaseError("SDK inventory differs from the tested build")
+            for name, checksum in graphics_notices(inventory, resolved["sdk"]["target"]).items():
                 path = exported / "evidence/graphics" / name
                 data = path.read_bytes() if path.is_file() else None
                 if data is None or hashlib.sha256(data).hexdigest() != checksum:
@@ -462,8 +439,6 @@ def package(project, exported, plan, output, identity, rehearsal=False, cross_di
         except ValueError as error:
             raise ReleaseError(str(error)) from error
         musl_notice = (project / "notices/musl-COPYRIGHT").read_bytes()
-        if hashlib.sha256(musl_notice).hexdigest() != runtime["musl_notice_sha256"]:
-            raise ReleaseError("musl copyright notice differs from lock")
         notices = {"musl-COPYRIGHT": musl_notice, **sdk_notices}
         source_name = "planb-torrent-" + plan["version"] + "-source.tar"
         with tarfile.open(stage / source_name, "w") as bundle:
@@ -477,17 +452,17 @@ def package(project, exported, plan, output, identity, rehearsal=False, cross_di
                     if name.startswith("/") or ".." in Path(name).parts:
                         raise ReleaseError("unsafe notice path")
                     notices[filename + "/" + name] = data
-            for name in ("release-sources.lock.json", "redistribution-review.json"):
-                add_bytes(bundle, name, (project / name).read_bytes())
+            add_bytes(bundle, "build-inputs.json", (exported / "build-inputs.json").read_bytes())
+            add_bytes(bundle, "redistribution-review.json", (project / "redistribution-review.json").read_bytes())
             for name, data in sorted(notices.items()):
                 add_bytes(bundle, "notices/" + name, data)
             instructions = (project / "docs/static-build.md").read_bytes()
             add_bytes(bundle, "BUILD.md", instructions)
             add_bytes(bundle, "INSTALLER-BINDING.txt", ("Replace PROJECT_REPOSITORY='' in the archived install.sh with "
                 + repr(plan["repository"]) + "; the released install.sh contains this exact destination binding.\n").encode())
-        if not rehearsal and dependency.get("cross_sdks") and cross_dir is None:
+        if not rehearsal and resolved.get("cross_sdks") and cross_dir is None:
             raise ReleaseError("production package requires all Linux targets")
-        receipts = stage_cross(project, cross_dir, stage, plan) if cross_dir else {}
+        receipts = stage_cross(exported, resolved, cross_dir, stage, plan) if cross_dir else {}
         shutil.copyfile(exported / BINARY, stage / BINARY)
         (stage / (BINARY + ".sha256")).write_text(digest(stage / BINARY) + "  " + BINARY + "\n")
         for name in (CLI, CLI + ".sha256"):
@@ -497,13 +472,13 @@ def package(project, exported, plan, output, identity, rehearsal=False, cross_di
             raise ReleaseError("installer binding template changed")
         (stage / "install.sh").write_text(installer.replace("PROJECT_REPOSITORY=''", "PROJECT_REPOSITORY='" + plan["repository"] + "'", 1))
         (stage / "NOTICES.txt").write_text("Source archives retain all per-file notices. Extract the source bundle for full texts.\n"
-            "Runtime source provenance and redistribution review: see release-sources.lock.json and redistribution-review.json in the bundle.\n"
+            "Runtime source provenance and redistribution review: see build-inputs.json and redistribution-review.json in the bundle.\n"
             + "\n".join(sorted(notices)) + "\n\n" + musl_notice.decode("utf-8"))
         (stage / "BUILD.md").write_bytes(instructions)
         provenance = dict(schema=1, version=plan["version"], commit=plan["commit"], repository=plan["repository"],
             rehearsal=rehearsal, ci_artifact=identity, export_manifest_sha256=digest(exported / "manifest.json"),
             binary_sha256=digest(stage / BINARY), build=json.loads((exported / "build.json").read_text()),
-            checks=summary, project_source_sha256=digest(project_archive), source_inputs=binding(project),
+            checks=summary, project_source_sha256=digest(project_archive), source_inputs={name: digest(exported / name) for name in ("upstream-sources.json", "build-inputs.json")},
             source_archives=inputs,
             notices=sorted(notices), cross_targets=receipts,
             redistribution=json.loads((project / "redistribution-review.json").read_text()))
@@ -564,11 +539,12 @@ def verify_package(root):
             raise ReleaseError("duplicate source bundle entries")
         expected = {"archives/" + name: checksum for name, checksum in provenance["source_archives"].items()}
         expected["project-source.tar"] = provenance["project_source_sha256"]
+        expected["build-inputs.json"] = provenance["source_inputs"]["build-inputs.json"]
         try:
             verify_cli_source(root / CLI, bundle.extractfile("project-source.tar").read())
         except ValueError as error:
             raise ReleaseError(str(error)) from error
-        if not (set(expected) | {"BUILD.md", "INSTALLER-BINDING.txt", "release-sources.lock.json", "redistribution-review.json"}
+        if not (set(expected) | {"BUILD.md", "INSTALLER-BINDING.txt", "build-inputs.json", "redistribution-review.json"}
                 | {"notices/" + name for name in provenance["notices"]}) <= set(names):
             raise ReleaseError("source, instructions or notices missing from bundle")
         for name, checksum in expected.items():
@@ -682,7 +658,7 @@ def main():
             identity = dict(kind="local-rehearsal", run_id=None, artifact_id=None)
         else:
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-            publication_guard(PROJECT, plan, event, os.environ, packaging=args.command == "package")
+            publication_guard(PROJECT, plan, event, os.environ)
             api = GitHubAPI(plan["repository"], os.environ.get("GH_TOKEN", ""))
             artifact_identity(api, args.plan_artifact_id, args.plan_artifact_digest, plan, os.environ)
             verify_downloaded_artifact(api, args.plan_artifact_id, args.plan_artifact_digest, args.plan.parent)

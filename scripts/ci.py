@@ -13,23 +13,23 @@ import shutil
 import subprocess
 import tarfile
 
-from build import PROJECT, TARGET, SourceError, digest
+from build import PROJECT, TARGET, SourceError, build_inputs, digest
 from provenance import inventory, save_inventory, verify_inventory, verify_terminal
 from artifacts import CLI, TOP_LEVEL, allowed, build_source_archives, graphics_notices, verify_export, write_manifest
 from terminal import copy_stripped
 
 
-def key(cc, cxx):
-    lock = json.loads((PROJECT / "dependencies.lock.json").read_text())
+def key(cc, cxx, resolved):
+    lock = json.loads(resolved)
     data = {"target": TARGET, "sdk": lock["sdk"]["sha256"],
             "compiler": digest(cc), "cxx": digest(cxx),
             "compiler_sysroot": hashlib.sha256(json.dumps(inventory(cc.parent.parent), sort_keys=True).encode()).hexdigest(),
             "recipes": {name: digest(PROJECT / name) for name in (
                 "scripts/build.py", "scripts/terminal.py", "scripts/gui.py",
-                "desktop/CMakeLists.txt", "desktop/dependencies.lock.json", "desktop/graphics.lock.json",
+                "desktop/CMakeLists.txt", "scripts/resolve_inputs.py",
                 "desktop/combined.cpp", "desktop/combined.h", "desktop/workspace.cpp",
                 "desktop/workspace.h", "desktop/clay.c")},
-            "dependency_lock": digest(PROJECT / "dependencies.lock.json"),
+            "build_inputs": hashlib.sha256(resolved).hexdigest(),
             "ccache": subprocess.check_output(["ccache", "--version"], text=True).splitlines()[0]}
     return "x86_64-" + hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest(), data
 
@@ -75,13 +75,14 @@ def command(args, cwd, env, log, checks):
 def export_evidence(work, logs, export, desktop_downloads=None):
     selected = {}
     licenses = work / "sdk/dyne" / TARGET / "share/licenses"
-    for name, checksum in graphics_notices(PROJECT).items():
+    sdk_inventory = json.loads((work / "sdk-inventory.json").read_text())
+    for name, checksum in graphics_notices(sdk_inventory, TARGET).items():
         path = licenses / name
         if not path.is_file() or path.is_symlink() or digest(path) != checksum:
             raise SourceError(f"missing or changed Dyne SDK notice: {name}")
         selected["evidence/graphics/" + name] = path
     if desktop_downloads is not None:
-        build_archives, desktop_archives = build_source_archives(PROJECT)
+        build_archives, desktop_archives = build_source_archives(PROJECT, json.loads((work / "build-inputs.json").read_text()))
         for directory, archives in ((work / "archives", build_archives), (desktop_downloads, desktop_archives)):
             for name, checksum in archives.items():
                 source = directory / name
@@ -100,8 +101,8 @@ def export_evidence(work, logs, export, desktop_downloads=None):
     for name in ("inputs.json", "audit.json", "environment.json", "toolchain.json", "sdk-inventory.json",
                  "stage-inventory.json", "wrappers-inventory.json", "terminal/stage-inventory.json"):
         selected["evidence/" + name] = work / name
-    for name in ("dependencies.lock.json", "sources.lock.json"):
-        selected[name] = PROJECT / name
+    selected["upstream-sources.json"] = PROJECT / "upstream-sources.json"
+    selected["build-inputs.json"] = work / "build-inputs.json"
     for path in export.rglob("*"):
         if path.is_file() or path.is_symlink():
             name = path.relative_to(export).as_posix()
@@ -190,7 +191,17 @@ def phase(args):
     cache = args.cache_dir.resolve()
     if work.exists():
         raise SourceError("CI work directory already exists; preserve it and select a fresh one")
-    identity, identity_data = key(args.cc.absolute(), args.cxx.absolute())
+    downloads = args.download_dir.resolve()
+    selected = os.environ.get("PLANB_BUILD_INPUTS")
+    if args.phase == "warm":
+        input_path = Path(selected) if selected else args.bundle_dir / "build-inputs.json"
+        if not input_path.is_file():
+            raise SourceError(f"missing cold build input snapshot: {input_path}")
+        resolved = input_path.read_bytes()
+    else:
+        input_path = Path(selected) if selected else downloads / "build-inputs.json"
+        resolved = build_inputs(downloads, args.offline)
+    identity, identity_data = key(args.cc.absolute(), args.cxx.absolute(), resolved)
     if args.phase == "cold":
         if cache.exists() and any(cache.iterdir()):
             raise SourceError("cold build requires an empty compiler cache")
@@ -209,7 +220,7 @@ def phase(args):
                 archive.extractall(cache, filter="data")
         if cache_inventory(cache) != json.loads((args.bundle_dir / "cache-inventory.json").read_text()):
             raise SourceError("restored compiler cache differs from cold snapshot")
-    env = dict(os.environ, CCACHE_DIR=str(cache))
+    env = dict(os.environ, CCACHE_DIR=str(cache), PLANB_BUILD_INPUTS=str(input_path.resolve()))
     subprocess.run(["ccache", "--zero-stats"], env=env, check=True, stdout=subprocess.DEVNULL)
     logs = work.with_name(work.name + "-logs")
     logs.mkdir(parents=True)

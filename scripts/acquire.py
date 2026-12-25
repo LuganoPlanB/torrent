@@ -167,7 +167,7 @@ def acquire(manifest, destination, archive_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, default=PROJECT / "sources.lock.json")
+    parser.add_argument("--manifest", type=Path, default=PROJECT / "upstream-sources.json")
     parser.add_argument("--destination", type=Path, required=True, help="pristine source-pair directory; existing contents are verified, never replaced")
     parser.add_argument("--archive-dir", type=Path, help="read-only offline archive directory; missing or changed archives fail without a network fallback")
     args = parser.parse_args()

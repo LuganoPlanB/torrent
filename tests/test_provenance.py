@@ -39,8 +39,8 @@ class ProvenanceContracts(unittest.TestCase):
             sources.append(dict(name=name, repository=f"https://github.com/rakshasa/{name}", revision=revision,
                                 tree="a" * 40, archive_sha256=item["sha256"]))
             source_inputs.append(item)
-        self.json(self.project / "dependencies.lock.json", dict(sdk=sdk, test_sources=[dependency]))
-        self.json(self.project / "sources.lock.json", dict(version=1, patches=[], sources=sources))
+        self.json(self.work / "build-inputs.json", dict(sdk=sdk, test_sources=[dependency]))
+        self.json(self.project / "upstream-sources.json", dict(version=1, patches=[], sources=sources))
         self.json(self.work / "environment.json", dict(CXX="recorded wrapper"))
         self.json(self.work / "toolchain.json", dict(root=str(self.work / "sdk/dyne/gcc-musl")))
         audit = {str(self.work / "stage/lib" / name): {"sha256": provenance.digest(self.work / "stage/lib" / name)}
@@ -49,7 +49,7 @@ class ProvenanceContracts(unittest.TestCase):
         for directory in ("sdk", "stage", "wrappers"):
             provenance.save_inventory(self.work / directory, self.work / f"{directory}-inventory.json")
         self.json(self.work / "inputs.json", {
-            **provenance.lock_identity(), "inputs": [sdk, dependency, *source_inputs],
+            **provenance.input_identity(self.work), "inputs": [sdk, dependency, *source_inputs],
             **{field: provenance.digest(self.work / name) for field, name in {
                 "environment_sha256": "environment.json", "engine_audit_sha256": "audit.json",
                 "toolchain_sha256": "toolchain.json",
@@ -58,7 +58,7 @@ class ProvenanceContracts(unittest.TestCase):
         self.write("terminal/artifacts/planb-torrent-linux-x86_64", b"tested static binary")
         self.write("terminal/artifacts/planb-torrent.map", b"recorded target link map")
         provenance.save_inventory(self.work / "stage", self.work / "terminal/stage-inventory.json")
-        self.record = {**provenance.lock_identity(),
+        self.record = {**provenance.input_identity(self.work),
                        "engine_archive_sha256": provenance.digest(self.work / "stage/lib/libtorrent.a"),
                        **{field: provenance.digest(self.work / name) for field, name in {
                            "binary_sha256": "terminal/artifacts/planb-torrent-linux-x86_64",
@@ -103,13 +103,13 @@ class ProvenanceContracts(unittest.TestCase):
             provenance.verify_engine(self.work)
 
     def test_dependency_lock_change_rejected(self):
-        with (self.project / "dependencies.lock.json").open("a") as output:
+        with (self.work / "build-inputs.json").open("a") as output:
             output.write("\n")
         with self.assertRaisesRegex(provenance.SourceError, "lock identity mismatch"):
             provenance.verify_engine(self.work)
 
     def test_source_lock_change_rejected_by_checker(self):
-        with (self.project / "sources.lock.json").open("a") as output:
+        with (self.project / "upstream-sources.json").open("a") as output:
             output.write("\n")
         with self.assertRaisesRegex(provenance.SourceError, "lock identity mismatch"):
             provenance.verify_terminal(self.work)
@@ -148,7 +148,7 @@ class ProvenanceContracts(unittest.TestCase):
             provenance.verify_terminal(self.work)
 
     def test_checker_rejects_wrong_recorded_lock_hash(self):
-        self.record["dependencies_lock_sha256"] = "0" * 64
+        self.record["build_inputs_sha256"] = "0" * 64
         self.json(self.work / "terminal/artifacts/build.json", self.record)
         with self.assertRaisesRegex(provenance.SourceError, "lock identity mismatch"):
             provenance.verify_terminal(self.work)

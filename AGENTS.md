@@ -16,15 +16,15 @@ builds, session data and captures in private directories outside the checkout.
 ### Sources and static terminal
 
 - [Source map](docs/foundation.md) explains the upstream split and feature
-  choices. `scripts/acquire.py` verifies both archives against `sources.lock.json`
+  choices. `scripts/acquire.py` verifies both archives against `upstream-sources.json`
   and publishes the pair together. Keep the verified trees pristine. Investigate
-  a digest mismatch against the pinned Git objects before changing a lock.
-- `scripts/build.py` stages libraries from the pinned Dyne SDK and builds
+  a digest mismatch against the pinned Git objects before changing the upstream source manifest.
+- `scripts/build.py` stages libraries from the resolved Dyne SDK and builds
   **rakshasa/libtorrent** from source. `scripts/terminal.py` links rTorrent against the staged archives.
   Keep host tools separate from target headers and libraries. The patches in
   `patches/` apply to disposable upstream test builds only.
 - [Static build guide](docs/static-build.md) covers the musl SDK, dependency
-  lock, TLS data paths and link checks. For compiler, flag or input changes,
+  snapshot, TLS data paths and link checks. For compiler, flag or input changes,
   trace build identity through `scripts/provenance.py` and `scripts/ci.py`.
   A warm build must reuse valid compiler outputs and rebuild changed inputs.
 
@@ -48,7 +48,7 @@ Desktop → C++ worker → Python bridge ┴→ SessionClient → JSON-RPC over 
   packages the Python 3.11+ zipapp.
 - The released GUI runs in-process via `desktop/combined.cpp`. The
   [desktop development harness](docs/desktop.md) is a separate CMake build with its own
-  dependency lock. `desktop/main.cpp` drives frames and dispatch,
+  source snapshot. `desktop/main.cpp` drives frames and dispatch,
   `workspace.cpp` handles UI state and layout, and `session_client.cpp`
   runs `session_bridge.py` off the render thread. When changing snapshots,
   check both the bridge encoder and C++ decoder. Keep polling responsive
@@ -64,8 +64,8 @@ terminal binaries. The repository retains the
 the terminal under `$PREFIX/bin`.
 
 Check `release-config.json` and `redistribution-review.json` before release
-work. The destination is `LuganoPlanB/torrent` on `main`. The owner authorized
-the current lock digests. Redistribution review remains open.
+work. Automatic releases run on trusted pushes to `LuganoPlanB/torrent`
+`main`. Redistribution review remains open.
 Use the [local release rehearsal](docs/release.md#local-checks) to test
 interrupted uploads and fresh installation. Public pushes, tags and releases
 require explicit authorization for the actual destination.

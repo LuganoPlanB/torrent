@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Acquire pinned desktop-only sources or build the separate native workspace."""
+"""Acquire resolved desktop-only sources or build the separate native workspace."""
 import argparse
 import json
 from pathlib import Path, PurePosixPath
@@ -15,17 +15,16 @@ PROJECT = Path(__file__).resolve().parents[1]
 REPOSITORIES = {"imgui": "ocornut/imgui", "imkit": "AokiMotohide/imgui-modern-kit", "clay": "nicbarker/clay"}
 
 
-def load_lock(path):
-    lock = json.loads(path.read_text())
-    if lock.get("schema") != 1 or set(lock.get("sources", {})) != set(REPOSITORIES):
-        raise SourceError("invalid desktop source lock")
-    for name, source in lock["sources"].items():
+def validate_sources(sources):
+    if set(sources) != set(REPOSITORIES):
+        raise SourceError("invalid desktop source inventory")
+    for name, source in sources.items():
         if source.get("repository") != REPOSITORIES[name]:
             raise SourceError("unexpected desktop source repository")
         for field, size in (("revision", 40), ("sha256", 64)):
             if not re.fullmatch(f"[0-9a-f]{{{size}}}", source.get(field, "")):
                 raise SourceError(f"invalid desktop source {field}")
-    return lock["sources"]
+    return sources
 
 
 def unpack(archive, destination, source):
@@ -56,8 +55,16 @@ def unpack(archive, destination, source):
                 output.chmod(0o755 if member.mode & 0o111 else 0o644)
 
 
-def acquire(destination, downloads, offline=False, lock_path=PROJECT / "desktop/dependencies.lock.json"):
-    sources = load_lock(lock_path)
+def acquire(destination, downloads, offline=False, sources=None):
+    if sources is None:
+        from resolve_inputs import desktop_sources
+        record = downloads / "desktop-sources.json"
+        if not offline:
+            record.write_text(json.dumps(desktop_sources(downloads), indent=2) + "\n")
+        elif not record.is_file():
+            raise SourceError(f"missing desktop source inventory: {record}")
+        sources = json.loads(record.read_text())
+    validate_sources(sources)
     if destination.is_symlink():
         raise SourceError("desktop destination must not be a symlink")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -89,7 +96,7 @@ def acquire(destination, downloads, offline=False, lock_path=PROJECT / "desktop/
                 unpack(snapshot, candidate / name, source)
             if destination.exists():
                 if inventory(destination) != inventory(candidate):
-                    raise SourceError("desktop source tree differs from locked archives")
+                    raise SourceError("desktop source tree differs from resolved archives")
             else:
                 candidate.rename(destination)
     finally:

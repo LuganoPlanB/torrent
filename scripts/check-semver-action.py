@@ -16,7 +16,7 @@ def main(args):
         raise SourceError("semver fixture requires the action's Node 24 runtime")
     args.work_dir.mkdir(parents=True, exist_ok=True)
     args.download_dir.mkdir(parents=True, exist_ok=True)
-    item = json.loads((PROJECT / "semver-action.lock.json").read_text())
+    item = json.loads((PROJECT / "semver-action-fixture.json").read_text())
     with tempfile.TemporaryDirectory(prefix="semver-", dir=args.work_dir) as temporary:
         root = Path(temporary)
         snapshot = root / "archives"

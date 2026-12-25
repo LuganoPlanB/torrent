@@ -160,7 +160,7 @@ class VersionContracts(HistoryFixture):
         self.assertIn("branch: ${{ github.sha }}", text)
         self.assertNotIn("contents: write", text.split("  publish:\n", 1)[0])
         self.assertNotIn("pull_request_target:", text)
-        lock = json.loads((PROJECT / "semver-action.lock.json").read_text())
+        lock = json.loads((PROJECT / "semver-action-fixture.json").read_text())
         self.assertIn("ietf-tools/semver-action@" + lock["revision"], text)
         self.assertTrue({"repository", "default_branch", "publication_enabled"} <=
                         set(json.loads((PROJECT / "release-config.json").read_text())))

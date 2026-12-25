@@ -11,15 +11,17 @@ python3 scripts/build.py --work-dir /absolute/workspace/build-cold --download-di
 python3 scripts/check-engine.py --work-dir /absolute/workspace/build-cold --jobs 2
 ```
 
-The build requires a new work directory and preserves failed builds. Downloads
-are digest checked on every use. `--offline` requires all dependency archives,
-the SDK and both source archives from `sources.lock.json` in the download
-directory. A corrupt or missing offline archive fails before configuration.
-Extraction uses a private, independently verified snapshot of each input.
-Use a private download directory; concurrent builds must have separate working
-and download directories. `./check` runs fast offline contract tests; the second
-command above is the real engine integration gate and runs its nine upstream
-CppUnit test executables. Full terminal and cached-build gates follow separately.
+The build requires a new work directory. An online build resolves the current
+dependencies and saves a `build-inputs.json` in the download directory. Offline
+mode requires the saved
+snapshot, SDK, and source archives already present. Set `PLANB_BUILD_INPUTS`
+to reuse an explicit snapshot. CI shares one snapshot across all target jobs
+and exports it as build evidence.
+
+Downloads are verified against the selected snapshot before use. The project
+records the upstream rTorrent/libtorrent source pair in
+`upstream-sources.json`. Use a private download directory for each concurrent
+local build. The engine check runs nine upstream CppUnit test executables.
 
 The upstream data-test source defines three link-only stubs that collide with
 the real static engine definitions. `check-engine.py` makes a separate test
@@ -30,18 +32,12 @@ Tests use the real engine definitions. The production build and the installed
 The test command also requires `patch`. Acquisition still selects no patches;
 this adjustment applies only to the disposable test copy after acquisition.
 
-`dependencies.lock.json` pins the SDK and source bytes. The SDK v4.0.0 digest
-matches the GitHub release asset's SHA-256. Other archive digests record the
-bytes acquired over HTTPS from the named upstream servers; these pins supply
-repeatability and tamper detection, not an independent upstream signature.
-The verified SDK reports GCC 16.2.0; its bundled README's older component
-versions are stale. Build evidence records actual compiler/linker versions.
-The verified SDK supplies the static zlib-compatible zlib-ng 2.3.3, LibreSSL
-4.4.0, curl 8.23.0, libssh2 1.11.1, and ncurses 6.6. curl uses zlib, LibreSSL
-and libssh2. The GUI continues to use the SDK’s static SDL3 and X11 client
-libraries. The x86_64 build downloads and compiles CppUnit 1.15.1 for the
-upstream test executables because the SDK does not include it. CppUnit is
-excluded from the production link, cross builds and packaged source archives.
+The resolver picks the latest stable Dyne musl release with all four target
+assets and verifies each archive against GitHub's published SHA-256. The SDK
+supplies zlib-compatible zlib-ng, LibreSSL, curl, libssh2, ncurses, SDL3 and
+the X11 client libraries. The x86_64 test build compiles the latest published
+CppUnit source release. CppUnit is excluded from production links, cross builds
+and the packaged source archives.
 
 The actual repository is **dyne/musl-action**. Its action display name is
 **setup-musl-toolchain**, and its metadata filename is **action.yaml**;
@@ -116,10 +112,10 @@ compatible entries under `/usr/share/terminfo` or select
 
 The SDK's curl has no compiled CA bundle. The libtorrent build sets
 `/etc/ssl/cert.pem` as its default trust bundle. Use
-`network.http.cacert.set` to select a different system bundle. The pinned
+`network.http.cacert.set` to select a different system bundle. The SDK’s
 LibreSSL retains its SDK build-time `OPENSSLDIR`. No CA data or LibreSSL
 configuration is copied from the SDK to the application. The checker allows
-the known SDK paths in the executable and rejects local staging paths. It
+the SDK paths in the executable and rejects local staging paths. It
 runs help and a trackerless PTY session both in an empty root and with an
 OpenSSL 3 provider configuration at `/etc/ssl/openssl.cnf`.
 DNS or proxy use may need resolver/hosts configuration; none is needed for
@@ -134,19 +130,11 @@ configuration path in its fresh root.
 
 ## Build identity checks
 
-The engine records the exact source/dependency lock digests selected before
-configuration, verified archive snapshots, compiler SDK and wrapper inventories,
-environment digest, staged-file inventory and engine archive audit. Extending an
-engine rejects changed locks, snapshots, SDK files, wrappers, staged headers or
-metadata, and substituted dependency archives before configuring the client.
-Any lock change, including a test-patch change, requires a fresh engine build.
-
-The terminal build record binds those engine records, current locks, unchanged
-engine archive, complete final stage, link map and executable hashes.
-`check-terminal.py` validates this record before running the binary and again
-after tests. It rejects a replaced binary or library and stale lock/build
-records. The offline provenance contracts exercise these negative paths; the
-clean combined `scripts/build.py --terminal` build supplies real build evidence.
+The engine records the selected dependency snapshot, upstream source identity,
+verified archive copies, compiler, environment, stage and archive audit.
+Extending a build verifies those records. The terminal build records the
+engine archive, final stage, link map and executable hashes, which the checker
+verifies before and after the runtime tests.
 
 ## Compiler-cache and CI gate
 
@@ -159,7 +147,7 @@ it requires ccache, readelf, a host gcc for the dynamic control, bubblewrap with
 unprivileged user/network namespaces, and tic. The checksum-pinned actionlint
 validator is downloaded and extracted only in task storage. `--offline` applies
 to the entire cumulative bootstrap: preseed the exact validator archive named
-in `dependencies.lock.json` under `--download-dir`, alongside the source/SDK
+in `test-config.json` under `--download-dir`, alongside the source/SDK
 archives. Its SHA-256 is checked before use; missing or changed bytes fail
 before builds and never trigger a download. Online mode can fill that cache.
 
@@ -174,13 +162,13 @@ outputs from the pinned musl action. The recipe uses those drivers directly and
 the workflow first moves the action-owned compiler tree to a fixed job-local
 path. This avoids random installation-directory names defeating cross-job
 header-cache reuse; compiler bytes and sysroot remain unchanged. The recipe
-verifies their complete compiler/sysroot tree against the locked archive. Its
+verifies their complete compiler/sysroot tree against the resolved SDK archive. Its
 provenance checks continue to bind that external tree. A mismatch fails rather
 than selecting another compiler. The local cumulative gate accepts the same
 compiler paths and uses the same scripts.
 
 The cache key includes architecture, compiler bytes, complete compiler/sysroot
-contents, SDK pin, dependency lock, compiler-cache version and build/flag recipe
+contents, dependency snapshot, compiler-cache version and build recipe
 digests. Compile wrappers cache C/C++ compilation only. Paths are normalized
 with the build base directory and file-prefix maps; directory hashing is disabled
 for mapped debug paths. Cold compilation requires an empty cache. Warm compilation
@@ -191,7 +179,7 @@ fewer compiler misses. Statistics and exact commands are retained.
 Warm checks modify one client translation unit in the disposable build, require
 an actual cache miss and an emitted marker symbol, then exercise that variant's
 ELF and minimal-root PTY. A finally block restores the original source and
-rebuilds it. The restored binary must match the verified pinned binary; its
+rebuilds it. The restored binary must match the verified original binary; its
 ordinary provenance/runtime tests run again. Test-only upstream patches remain
 confined to separate copies.
 
@@ -206,7 +194,7 @@ Exports use a visible path allowlist: variant runtime roots, hidden
 configuration and redundant variant/control binaries are omitted before
 manifest generation. The default hidden-file upload exclusion therefore cannot
 drop manifest members. Download verification requires the complete file set,
-digests and matching binary/build/lock identities before using the cache.
+digests and matching binary and input identities before using the cache.
 The publication contract and closed production gates are described in [release.md](release.md).
 A local pass does not establish a hosted run; hosted run identifiers must
 be recorded separately when dispatch is authorized.
@@ -218,9 +206,9 @@ disposable rTorrent build tree receives a small entry-point hook. GUI mode
 uses the native rTorrent command map and scheduler in the same process, with
 ncurses disabled. Terminal mode follows the original entry point.
 
-The desktop dependency lock pins Dear ImGui, ImKit and Clay. The Dyne musl
-SDK supplies SDL3, ALSA and the entire X11 client stack, including protocol
-headers. The graphics lock lists only the SDK license files and their hashes.
+The resolver selects ImKit and Clay from upstream and follows ImKit’s declared
+Dear ImGui ABI revision. The Dyne musl SDK supplies SDL3, ALSA and the X11
+client stack. The build inventories the graphics notices from the selected SDK.
 Build and release jobs never fetch separate graphics archives. A missing SDK
 library or notice fails the corresponding step. SDL3 supplies software
 rendering over X11 or XWayland.
@@ -230,7 +218,7 @@ a rendered window on an authenticated Xvfb display on each target.
 ## Linux targets
 
 The build host runs the x86-64 Dyne SDK. The action and the local recipe
-verify each SDK archive against `dependencies.lock.json`.
+verify each SDK archive against the published digest in the run’s snapshot.
 
 | Dyne target and asset suffix | Linux machine | Execution check |
 | --- | --- | --- |
