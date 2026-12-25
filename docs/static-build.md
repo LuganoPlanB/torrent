@@ -227,9 +227,12 @@ disposable rTorrent build tree receives a small entry-point hook. GUI mode
 uses the native rTorrent command map and scheduler in the same process, with
 ncurses disabled. Terminal mode follows the original entry point.
 
-The two desktop locks pin Dear ImGui, ImKit, Clay, SDL3 and the X11 client
-dependencies. The recipe builds the workspace with the Dyne compiler and links
-the SDK’s verified static SDL3 and X11 client libraries. SDL3 supplies software rendering over X11 or XWayland.
+The desktop dependency lock pins Dear ImGui, ImKit and Clay. The Dyne musl
+SDK supplies SDL3, ALSA and the entire X11 client stack, including protocol
+headers. The graphics lock lists only the SDK license files and their hashes.
+Build and release jobs never fetch separate graphics archives. A missing SDK
+library or notice fails the corresponding step. SDL3 supplies software
+rendering over X11 or XWayland.
 The executable embeds the Inter font. CI checks the static ELF, then verifies
 a rendered window on an authenticated Xvfb display on each target.
 

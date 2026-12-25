@@ -3,6 +3,7 @@ import copy
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -152,6 +153,58 @@ class ReleaseContracts(unittest.TestCase):
         self.assertEqual(len(provenance["notices"]), 5)
         self.assertEqual(len(manifest["assets"]), 9)
         self.assertIn("PROJECT_REPOSITORY='fixture/planb'", (self.output / "install.sh").read_text())
+
+    def test_graphics_come_only_from_the_dyne_sdk(self):
+        desktop = json.loads((PROJECT / "desktop/dependencies.lock.json").read_text())
+        self.assertEqual({item["name"] for item in release.source_inputs(PROJECT)},
+                         {f"{name}-{item['revision']}.tar.gz" for name, item in desktop["sources"].items()})
+        notices = artifacts.graphics_notices(PROJECT)
+        self.assertEqual({re.sub(r"-[0-9.]+$", "", name.split("/")[0]) for name in notices},
+                         {"SDL3", "alsa-lib", "libX11", "libXScrnSaver", "libXau", "libXcursor",
+                          "libXext", "libXfixes", "libXi", "libXrandr", "libXrender",
+                          "libXtst", "libxcb", "xcb-proto", "xorgproto", "xtrans"})
+
+    def graphics_fixture(self):
+        (self.project / "desktop").mkdir()
+        desktop = json.loads((PROJECT / "desktop/dependencies.lock.json").read_text())
+        for name, item in desktop["sources"].items():
+            item["sha256"] = self.archive(f"{name}-{item['revision']}.tar.gz")["sha256"]
+        self.json(self.project / "desktop/dependencies.lock.json", desktop)
+        deps = json.loads((self.project / "dependencies.lock.json").read_text())
+        deps["sdk"] = {"version": "fixture"}
+        self.json(self.project / "dependencies.lock.json", deps)
+        self.json(self.export / "dependencies.lock.json", deps)
+        build = json.loads((self.export / "build.json").read_text())
+        build["dependencies_lock_sha256"] = digest(self.export / "dependencies.lock.json")
+        self.json(self.export / "build.json", build)
+        notice = self.export / "evidence/graphics/SDL3/LICENSE.txt"
+        notice.parent.mkdir(parents=True)
+        notice.write_bytes(b"SDK license text")
+        self.json(self.project / "desktop/graphics.lock.json",
+                  dict(sdk_version="fixture", sdk_notices={"SDL3/LICENSE.txt": digest(notice)}))
+        artifacts.write_manifest(self.export)
+        return notice
+
+    def test_package_uses_sdk_notices_without_graphics_archives(self):
+        notice = self.graphics_fixture()
+        self.package(offline=True)
+        with tarfile.open(next(self.output.glob("*-source.tar"))) as bundle:
+            self.assertEqual(bundle.extractfile("notices/dyne-musl/SDL3/LICENSE.txt").read(), notice.read_bytes())
+            self.assertEqual({n for n in bundle.getnames() if n.startswith("archives/")},
+                             {"archives/" + path.name for path in self.downloads.iterdir()})
+
+    def test_no_download_when_sdk_notice_is_missing_or_changed(self):
+        notice = self.graphics_fixture()
+        for data in (b"changed", None):
+            if data is None:
+                notice.unlink()
+            else:
+                notice.write_bytes(data)
+            artifacts.write_manifest(self.export)
+            with patch("release_assets.verified_archive") as download:
+                with self.assertRaisesRegex(release.ReleaseError, "Dyne SDK notice"):
+                    self.package()
+                download.assert_not_called()
 
     def test_musl_notice_without_source_download(self):
         lock = json.loads((PROJECT / "release-sources.lock.json").read_text())

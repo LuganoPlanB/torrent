@@ -18,6 +18,20 @@ CHECK_METADATA = RUNTIME | {"audit.json", "audit-link.log", "test-patches.log", 
 INVENTORIES = {"inputs.json", "audit.json", "environment.json", "toolchain.json", "sdk-inventory.json", "stage-inventory.json", "wrappers-inventory.json"}
 
 
+def graphics_notices(project):
+    """Only license texts from the pinned Dyne SDK may enter the export."""
+    lock = json.loads((project / "desktop/graphics.lock.json").read_text())
+    sdk = json.loads((project / "dependencies.lock.json").read_text())["sdk"]
+    if (set(lock) != {"sdk_version", "sdk_notices"} or lock["sdk_version"] != sdk["version"]
+            or not isinstance(lock["sdk_notices"], dict) or not lock["sdk_notices"]):
+        raise SourceError("expected graphics notices for the pinned Dyne SDK")
+    for name, checksum in lock["sdk_notices"].items():
+        if (not allowed("evidence/graphics/" + name) or not isinstance(checksum, str)
+                or not re.fullmatch(r"[a-f0-9]{64}", checksum)):
+            raise SourceError(f"invalid SDK notice: {name}")
+    return lock["sdk_notices"]
+
+
 def allowed(name):
     path = PurePosixPath(name)
     parts = path.parts
@@ -35,6 +49,8 @@ def allowed(name):
         return False
     if parts[0] != "evidence":
         return False
+    if parts[1] == "graphics":
+        return bool(re.fullmatch(r"evidence/graphics/[A-Za-z0-9][A-Za-z0-9_.-]*/(?:LICENSE[.]txt|COPYING(?:-[a-z0-9]+)?)", name))
     rest = parts[1:]
     if len(rest) == 1:
         return rest[0] in INVENTORIES
