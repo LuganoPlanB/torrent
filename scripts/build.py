@@ -40,18 +40,25 @@ def verified_archive(item, downloads, offline, snapshot=None):
         if offline:
             raise SourceError(f"missing offline archive: {path}")
         temporary = path.with_suffix(path.suffix + ".part")
-        try:
-            subprocess.run([
-                "curl", "--fail", "--silent", "--show-error", "--location",
-                "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "15",
-                "--max-time", "180", "--max-filesize", "268435456",
-                "--output", str(temporary), item["url"],
-            ], check=True, timeout=190)
-            if digest(temporary) != item["sha256"]:
-                raise SourceError(f"archive SHA-256 mismatch: {item['name']}")
-            temporary.rename(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        urls = (item["url"], *item.get("mirrors", ()))
+        for index, url in enumerate(urls):
+            try:
+                subprocess.run([
+                    "curl", "--fail", "--silent", "--show-error", "--location",
+                    "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "15",
+                    "--max-time", "180", "--max-filesize", "268435456",
+                    "--output", str(temporary), url,
+                ], check=True, timeout=190)
+                if digest(temporary) != item["sha256"]:
+                    raise SourceError(f"archive SHA-256 mismatch: {item['name']}")
+                temporary.rename(path)
+                break
+            except subprocess.SubprocessError as error:
+                if index + 1 == len(urls):
+                    raise SourceError(f"download failed for {item['name']}: {error}") from error
+                print(f"Download failed for {url}; trying the next pinned mirror", flush=True)
+            finally:
+                temporary.unlink(missing_ok=True)
     if path.is_symlink() or not path.is_file() or digest(path) != item["sha256"]:
         raise SourceError(f"archive SHA-256 mismatch: {item['name']}")
     if snapshot is not None:
