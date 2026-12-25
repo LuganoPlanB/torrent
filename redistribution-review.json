@@ -12,11 +12,11 @@
     "repository": "LuganoPlanB/torrent",
     "branch": "main",
     "binding": {
-      "dependencies.lock.json": "40c4530e90215087551d8d9dcadd3f62807c51308f0538f6040eecf2d1a90542",
+      "dependencies.lock.json": "76a4cba9db281b480704c17467b575dd31355d09896c7e1c70de69874dd1125a",
       "sources.lock.json": "157432ebd12a6137da158337a398e7254102df24a38b133a8b480ef0e17f8f69",
-      "release-sources.lock.json": "672fc737863c8d12a78f42864a822bda1a8bdeec17d9aa789bd7cbc32821e2ee",
+      "release-sources.lock.json": "90e16e85403a1fc5ece9dc582b775c64a79473307451f6a9856f02180974679c",
       "desktop/dependencies.lock.json": "33d05f754938d175fe967e0b9734dd052afd31d3028da62ab1bdad290c6e053b",
-      "desktop/graphics.lock.json": "70711280579b412ac09fa1a2237e5509f2d54873937436d3dd9072447e9de1bb"
+      "desktop/graphics.lock.json": "1873bbb9471de05739accf0ae4b7a38369e3f2992e05a8487165a2044c06eef7"
     }
   }
 }
