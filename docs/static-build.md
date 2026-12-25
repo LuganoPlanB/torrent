@@ -30,14 +30,13 @@ Tests use the real engine definitions. Production sources and the installed
 The test command also requires `patch`. Acquisition still selects no patches;
 this adjustment applies only to the disposable test copy after acquisition.
 
-`dependencies.lock.json` pins the SDK and source bytes. The SDK v2.5.0 digest
+`dependencies.lock.json` pins the SDK and source bytes. The SDK v4.0.0 digest
 matches the GitHub release asset's SHA-256. Other archive digests record the
 bytes acquired over HTTPS from the named upstream servers; these pins supply
 repeatability and tamper detection, not an independent upstream signature.
 The verified SDK reports GCC 16.2.0; its bundled README's older component
 versions are stale. Build evidence records actual compiler/linker versions.
-Its bundled optional
-libraries and stale pkg-config metadata are deliberately excluded. The recipe
+The GUI uses the SDK’s static SDL3 and X11 client libraries. The terminal build
 builds zlib 1.3.1, LibreSSL 4.1.0, curl 8.15.0 and test-only CppUnit 1.15.1 from
 source. LibreSSL supplies libcrypto and TLS. curl uses zlib and LibreSSL; SSH,
 IDN, PSL, Brotli, Zstd and HTTP/2/3 are unselected. The dependency sources and
@@ -229,8 +228,8 @@ uses the native rTorrent command map and scheduler in the same process, with
 ncurses disabled. Terminal mode follows the original entry point.
 
 The two desktop locks pin Dear ImGui, ImKit, Clay, SDL3 and the X11 client
-dependencies. The recipe compiles all of them with the same Dyne musl target
-compiler as rTorrent. SDL3 supplies software rendering over X11 or XWayland.
+dependencies. The recipe builds the workspace with the Dyne compiler and links
+the SDK’s verified static SDL3 and X11 client libraries. SDL3 supplies software rendering over X11 or XWayland.
 The executable embeds the Inter font. CI checks the static ELF, then verifies
 a rendered window on an authenticated Xvfb display on each target.
 

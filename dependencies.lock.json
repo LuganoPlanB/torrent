@@ -48,31 +48,31 @@
   },
   "sdk": {
     "name": "dyne-gcc-musl-x86_64.tar.xz",
-    "url": "https://github.com/dyne/musl/releases/download/v2.5.0/dyne-gcc-musl-x86_64.tar.xz",
-    "sha256": "5e2c22c32f4618c778d95f715e79f25c47bdac3589f9eba4717fb59d5697485e",
-    "version": "v2.5.0",
+    "url": "https://github.com/dyne/musl/releases/download/v4.0.0/dyne-gcc-musl-x86_64.tar.xz",
+    "sha256": "53d059be3b7ade7411c402fc57319400971490b4d4bc9b433a6f52e059c111ac",
+    "version": "v4.0.0",
     "target": "x86_64-linux-musl"
   },
   "cross_sdks": {
     "arm_64": {
       "name": "dyne-gcc-musl-arm_64.tar.xz",
-      "url": "https://github.com/dyne/musl/releases/download/v2.5.0/dyne-gcc-musl-arm_64.tar.xz",
-      "sha256": "655ead72812dfe7ddce95121630627e17bc177badfb15a4589a5df694a87179b",
-      "version": "v2.5.0",
+      "url": "https://github.com/dyne/musl/releases/download/v4.0.0/dyne-gcc-musl-arm_64.tar.xz",
+      "sha256": "518406300957218a6e2b9f7f71fe47e023c4fd2f2e110dd7f99caec4f50818c1",
+      "version": "v4.0.0",
       "target": "aarch64-linux-musl"
     },
     "arm_hf": {
       "name": "dyne-gcc-musl-arm_hf.tar.xz",
-      "url": "https://github.com/dyne/musl/releases/download/v2.5.0/dyne-gcc-musl-arm_hf.tar.xz",
-      "sha256": "bfa621eb7084137b7c25304efda032684022fe2d7ad5a56f38e3762a59a83a91",
-      "version": "v2.5.0",
+      "url": "https://github.com/dyne/musl/releases/download/v4.0.0/dyne-gcc-musl-arm_hf.tar.xz",
+      "sha256": "eb261ef87871b475eb2d6daef4161168307a9e6c7e01f719a7d9e770af61c620",
+      "version": "v4.0.0",
       "target": "arm-linux-musleabihf"
     },
     "riscv_64": {
       "name": "dyne-gcc-musl-riscv_64.tar.xz",
-      "url": "https://github.com/dyne/musl/releases/download/v2.5.0/dyne-gcc-musl-riscv_64.tar.xz",
-      "sha256": "83ce62a02fcaa0ce995c03306312af44b1b7def6df16ce21683205646e9379a0",
-      "version": "v2.5.0",
+      "url": "https://github.com/dyne/musl/releases/download/v4.0.0/dyne-gcc-musl-riscv_64.tar.xz",
+      "sha256": "4761b974ca7bfd05590f7937213044cf3e933a276d60b29c0668a60b1dd8f8fc",
+      "version": "v4.0.0",
       "target": "riscv64-linux-musl"
     }
   },

@@ -103,7 +103,7 @@ neither fetches nor bundles a separate musl source archive. It verifies
 [the musl 1.2.6 copyright notice](../notices/musl-COPYRIGHT) against
 `release-sources.lock.json` and includes it in `NOTICES.txt` and the bundle.
 The lock retains GCC 16.2.0 sources and the Dyne SDK build recipe at
-`e8a2d316dd0ebcf1da8582f064094d1da30a8610` for toolchain provenance.
+`ce461396eebd0fff7dca42a7bef6a3143fbffd09` for toolchain provenance.
 
 The owner authorized binary publication on `LuganoPlanB/torrent` main for
 the source lock digests in [redistribution-review.json](../redistribution-review.json).

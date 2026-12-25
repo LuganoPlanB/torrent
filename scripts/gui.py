@@ -1,13 +1,12 @@
-"""Build the SDL3 software renderer and X11 client libraries with the target SDK."""
+"""Link the native GUI against the SDK’s static SDL3 and X11 libraries."""
 import json
 from pathlib import Path
+import os
+import shlex
 import subprocess
 
-from build import PROJECT, SourceError, run, unpack, verified_archive
+from build import PROJECT, SourceError, run
 from desktop import acquire
-
-GRAPHICS_LOCK = PROJECT / "desktop/graphics.lock.json"
-
 
 def source_inputs(project):
     desktop = json.loads((project / "desktop/dependencies.lock.json").read_text())["sources"]
@@ -26,65 +25,38 @@ def cmake_tools(env, target):
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXE_LINKER_FLAGS=-static"]
 
 
-def build_graphics(work, downloads, target, env, offline, jobs, log):
-    work.mkdir()
-    archives = work / "archives"
-    archives.mkdir()
-    prefix = work / "prefix"
-    graphics_env = dict(env, PKG_CONFIG_LIBDIR=f"{prefix}/lib/pkgconfig:{prefix}/share/pkgconfig",
-                        CPPFLAGS=f"-I{prefix}/include", LDFLAGS=f"-static -L{prefix}/lib")
-    # Use host pkg-config to read the target-owned .pc files without the
-    # rTorrent wrapper's enforced --static argument during feature detection.
-    graphics_env["PKG_CONFIG"] = "pkg-config"
-    build_target = subprocess.check_output(["gcc", "-dumpmachine"], text=True).strip()
-    inputs = json.loads(GRAPHICS_LOCK.read_text())["sources"]
-    for item in inputs:
-        archive = verified_archive(item, downloads, offline, archives)
-        source = unpack(archive, work / item["name"].split(".tar.", 1)[0])
-        if item["name"].startswith("SDL3-"):
-            sdl = source
+def graphics_archives(prefix, env, work):
+    lib = prefix / "lib"
+    graphics_env = dict(env, PKG_CONFIG_LIBDIR=f"{lib}/pkgconfig:{prefix}/share/pkgconfig",
+                        PKG_CONFIG_PATH="", PKG_CONFIG_SYSROOT_DIR="")
+    flags = shlex.split(run(["pkg-config", "--static", "--dont-define-prefix", "--libs", "sdl3"],
+                            work, graphics_env))
+    archives = {}
+    for flag in flags:
+        if flag in {"-pthread", "-lpthread", "-lm", "-lrt", "-ldl"}:
             continue
-        options = {
-            "libxcb": ["--without-doxygen", "--disable-xkb", "--disable-xinput", "--disable-selinux"],
-            "libX11": ["--disable-ipv6", "--disable-specs", "--disable-xf86bigfont", "--without-xmlto", "--without-fop"],
-            "libXext": ["--without-xmlto", "--without-fop", "--disable-specs", "--enable-malloc0returnsnull"],
-        }
-        flags = next((value for name, value in options.items() if source.name.startswith(name + "-")), [])
-        build = source.parent / "build"
-        build.mkdir()
-        run([str(source / "configure"), f"--build={build_target}", f"--host={target}",
-             f"--prefix={prefix}", "--enable-static", "--disable-shared", *flags],
-            build, graphics_env, log)
-        run(["make", f"-j{jobs}"], build, graphics_env, log)
-        run(["make", "install"], build, graphics_env, log)
-
-    sdl_build = work / "sdl-build"
-    disabled = ("SHARED", "X11_SHARED", "WAYLAND", "KMSDRM", "OPENGL", "OPENGLES", "VULKAN",
-                "GPU", "AUDIO", "HIDAPI", "X11_XCURSOR", "X11_XINPUT", "X11_XFIXES",
-                "X11_XRANDR", "X11_XSCRNSAVER", "X11_XTEST", "IBUS", "DBUS", "TEST_LIBRARY", "TESTS",
-                "INSTALL_DOCS")
-    run(["cmake", "-S", str(sdl), "-B", str(sdl_build), *cmake_tools(env, target),
-         f"-DCMAKE_INSTALL_PREFIX={prefix}", f"-DCMAKE_PREFIX_PATH={prefix}",
-         f"-DCMAKE_FIND_ROOT_PATH={prefix}", "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY",
-         "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY", "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER",
-         f"-DCMAKE_C_FLAGS=-I{prefix}/include -O2",
-         f"-DX11_LIB={prefix}/lib/libX11.a", f"-DXEXT_LIB={prefix}/lib/libXext.a",
-         "-DSDL_STATIC=ON", "-DSDL_X11=ON", "-DSDL_X11_XSHAPE=OFF",
-         *(f"-DSDL_{option}=OFF" for option in disabled)], work, graphics_env, log)
-    run(["cmake", "--build", str(sdl_build), "--parallel", str(jobs)], work, graphics_env, log)
-    run(["cmake", "--install", str(sdl_build)], work, graphics_env, log)
-    # This rejects a successful build that silently selected SDL's dummy driver.
-    symbols = run([env["NM"], "--defined-only", str(prefix / "lib/libSDL3.a")], work, env)
+        if flag.startswith("-L") and Path(flag[2:]).resolve() == lib.resolve():
+            continue
+        if not flag.startswith("-l"):
+            raise SourceError(f"unrecognized static SDL3 link flag: {flag}")
+        archive = lib / ("lib" + flag[2:] + ".a")
+        if not archive.is_file() or archive.resolve().parent != lib.resolve():
+            raise SourceError(f"missing static graphics archive: {archive}")
+        archives[archive.name] = archive
+    if not {"libSDL3.a", "libX11.a", "libxcb.a"} <= archives.keys():
+        raise SourceError("SDL3 pkg-config metadata omits the static X11 closure")
+    symbols = run([env["NM"], "--defined-only", str(archives["libSDL3.a"])], work, env)
     if not any(line.endswith(" X11_bootstrap") for line in symbols.splitlines()):
-        raise SourceError("SDL was built without its static X11 driver")
-    return prefix
+        raise SourceError("SDK SDL3 archive omits its static X11 driver")
+    return archives.values()
 
 
 def build_gui(work, terminal, source, target, env, downloads, offline, jobs):
     logs = terminal / "logs/gui.log"
     desktop_deps = terminal / "desktop-sources"
     acquire(desktop_deps, downloads, offline)
-    prefix = build_graphics(terminal / "graphics", downloads, target, env, offline, jobs, logs)
+    prefix = work / "sdk/dyne" / target
+    graphics = graphics_archives(prefix, env, terminal)
     desktop_build = terminal / "desktop-build"
     run(["cmake", "-S", str(PROJECT / "desktop"), "-B", str(desktop_build),
          *cmake_tools(env, target), f"-DDESKTOP_DEPS={desktop_deps}", f"-DSTATIC_GRAPHICS={prefix}",
@@ -93,7 +65,7 @@ def build_gui(work, terminal, source, target, env, downloads, offline, jobs):
     run(["cmake", "--build", str(desktop_build), "--target", "combined", "--parallel", str(jobs)],
         terminal, env, logs)
     archives = ["libcombined.a", "libworkspace.a", "imkit/libimkit.a", "libhost_imgui.a"]
-    archives += [f"../graphics/prefix/lib/lib{name}.a" for name in ("SDL3", "Xext", "X11", "xcb", "Xau")]
+    archives.extend(os.path.relpath(path, desktop_build) for path in graphics)
     # Preserve the individual object members and one link-time symbol table.
     recipe = "CREATE librtorrent-gui.a\n" + "".join(f"ADDLIB {name}\n" for name in archives) + "SAVE\nEND\n"
     subprocess.run([env["AR"], "-M"], input=recipe, text=True, cwd=desktop_build, env=env, check=True)
